@@ -1,0 +1,31 @@
+# Phénix Monitoring — docker compose up -d
+# Par défaut : SQLite dans le volume phenix-data.
+# MariaDB : décommentez le service « db » et mettez DB_TYPE=mysql / DB_HOST=db dans panel/.env.
+services:
+  panel:
+    build: ./panel
+    restart: unless-stopped
+    env_file: ./panel/.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - phenix-data:/app/data
+    # depends_on: [db]
+
+  # db:
+  #   image: mariadb:11
+  #   restart: unless-stopped
+  #   environment:
+  #     MARIADB_DATABASE: phenix
+  #     MARIADB_USER: phenix
+  #     MARIADB_PASSWORD: changez-moi
+  #     MARIADB_RANDOM_ROOT_PASSWORD: "1"
+  #   volumes:
+  #     - phenix-db:/var/lib/mysql
+
+volumes:
+  phenix-data:
+  # phenix-db:

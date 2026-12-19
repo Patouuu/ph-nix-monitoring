@@ -1,0 +1,59 @@
+Phénix Monitoring — Use-Only License
+
+Copyright (c) 2026 The Phénix Monitoring author. All rights reserved.
+
+This software, including its source code, interface, documentation, images
+and other files (the "Software"), is protected by copyright. It is made
+available to the public for use only, under the terms below. Making the
+source code visible does not make it open source.
+
+1. Permitted use
+   You may download, install and run the Software, on as many machines as you
+   need, to monitor your own services or those of the organisation you work
+   for, including for commercial purposes.
+
+   You may copy the integration scripts provided in the "probe", "agent" and
+   "game-probes" folders, without modifying them, into your own projects
+   solely so that those projects can connect to your own installation of the
+   Software. You may edit the configuration files (such as ".env" and
+   "agent.config.json") as needed to run the Software.
+
+2. Restrictions
+   Unless the copyright holder gives prior written permission, you may not:
+   a) modify, adapt, translate or create derivative works of the Software,
+      other than editing configuration files as described in section 1;
+   b) copy, publish, republish, distribute, mirror or share the Software or
+      any part of it, modified or not, by any means, except as described in
+      section 1;
+   c) sell, rent, lease, sublicense or otherwise transfer the Software or any
+      rights to it;
+   d) offer the Software to third parties as a hosted or managed service;
+   e) remove or alter this license, copyright notices or the "Phénix
+      Monitoring" name, or present the Software as your own work or under
+      another name.
+
+   Viewing the source code, and the forking performed by the GitHub platform
+   under its own Terms of Service, do not grant any right beyond those listed
+   in section 1.
+
+3. Ownership
+   The Software is licensed, not sold. The copyright holder keeps all rights,
+   title and interest in the Software. All rights not expressly granted in
+   this license are reserved.
+
+4. Termination
+   This license ends automatically if you break any of its terms. You must
+   then stop using the Software and delete every copy you hold.
+
+5. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+
+6. Limitation of liability
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR
+   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+For any other use (modification, redistribution, partnership), contact the
+copyright holder through the project's GitHub repository.

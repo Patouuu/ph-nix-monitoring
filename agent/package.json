@@ -1,0 +1,11 @@
+{
+  "name": "phenix-agent",
+  "version": "1.0.0",
+  "description": "Agent machine Phénix Monitoring : PM2, Docker, Systemd et commandes perso",
+  "main": "agent.js",
+  "bin": { "phenix-agent": "agent.js" },
+  "scripts": { "start": "node agent.js" },
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "optionalDependencies": { "ws": "^8.18.0" }
+}

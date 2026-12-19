@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<script src="/i18n-data.js"></script>
+<script src="/assets/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090B">
+<title>Statut des services</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+header.top { position: sticky; top: 0; z-index: 10; background: rgba(9,9,11,.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.grp-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 20px; background: transparent; border: 0; color: var(--text); text-align: left; cursor: pointer; }
+.svc { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
+.svc + .svc { border-top: 1px solid var(--line); }
+.svc:hover { background: #151518; }
+.grp:not(.closed) .grp-head { border-bottom: 1px solid var(--line); }
+.svc:last-child { border-radius: 0 0 18px 18px; }
+.mcard { padding: 24px; display: flex; flex-direction: column; gap: 18px; border-radius: 20px; }
+.legend span i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap row" style="padding-top:14px;padding-bottom:14px;justify-content:space-between">
+    <a href="/" class="row" style="gap:10px;text-decoration:none;color:inherit" id="brand"></a>
+    <nav class="row" style="gap:8px" id="nav"></nav>
+  </div>
+  <div id="adminbar" hidden></div>
+</header>
+<main class="wrap" style="padding-top:48px;padding-bottom:72px;display:flex;flex-direction:column;gap:28px" id="main">
+  <div class="row dim"><span class="spin"></span> Chargement…</div>
+</main>
+<footer style="border-top:1px solid var(--line);padding:22px 24px;text-align:center" class="small dim" id="foot"></footer>
+<script src="/assets/ui.js"></script>
+<script src="/assets/status.js"></script>
+</body>
+</html>

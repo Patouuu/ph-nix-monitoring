@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<script src="/i18n-data.js"></script>
+<script src="/assets/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connexion · Phénix</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 20px">
+  <div style="width:100%;max-width:380px" class="stack">
+    <div class="stack" style="align-items:center;text-align:center;gap:12px">
+      <span class="logo-mark" style="width:44px;height:44px;border-radius:13px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#09090B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-3 7-7 0-3-2-5.5-3.5-7-.4 2-1.5 3-2.5 3 0-3-1-6-4-9 0 4-5 7-5 13 0 4 3.6 7 8 7z"/></svg></span>
+      <h1 style="margin:0;font-size:26px;font-weight:600;letter-spacing:-.03em">Connexion au panel</h1>
+    </div>
+    <form class="card stack" style="padding:24px;border-radius:20px" id="f">
+      <label class="field">Nom d'utilisateur ou e-mail<input class="in" name="username" required autocomplete="username" autofocus></label>
+      <label class="field">Mot de passe<input class="in" name="password" type="password" required autocomplete="current-password"></label>
+      <p class="small" id="err" style="color:var(--down);margin:0" role="alert"></p>
+      <button class="btn primary" style="padding:12px">Se connecter</button>
+    </form>
+    <a href="/" class="small" style="text-align:center;color:var(--muted);text-decoration:none">← Page de statut</a>
+  </div>
+</main>
+<script src="/assets/ui.js"></script>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await PHX.api('POST', '/api/auth/login', Object.fromEntries(new FormData(e.target))); location.href = '/admin'; }
+  catch (x) { document.getElementById('err').textContent = x.message; }
+});
+</script>
+</body>
+</html>

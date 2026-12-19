@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<script src="/i18n-data.js"></script>
+<script src="/assets/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090B">
+<title>Panel · Phénix</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+.app { display: flex; min-height: 100vh; }
+.side { width: 236px; flex: none; padding: 18px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.side nav { display: flex; flex-direction: column; gap: 1px; }
+.side nav a { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 14px; }
+.side nav a:hover { background: var(--surface-2); color: var(--text); }
+.side nav a.on { background: var(--surface-2); color: var(--text); }
+.side .cnt { padding: 0 7px; border-radius: 999px; font-size: 12px; }
+.content { flex: 1; min-width: 0; padding: 26px 32px 120px; }
+.content > .stack { max-width: 1320px; margin: 0 auto; }
+.page-h { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.page-h h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.03em; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs button { padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--dim); font-size: 14px; font-weight: 500; cursor: pointer; margin-bottom: -1px; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.cols { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.cols > .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.cols > .aside { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.typemenu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; padding: 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line-3); box-shadow: 0 20px 50px rgba(0,0,0,.6); }
+.typemenu .opt { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.typemenu .opt:hover, .typemenu .opt.on { background: var(--line-2); color: var(--text); }
+.typemenu .opt.on { color: var(--accent-soft); }
+.savebar { position: fixed; left: 236px; right: 0; bottom: 0; border-top: 1px solid var(--line); background: rgba(9,9,11,.9); backdrop-filter: blur(10px); z-index: 20; }
+.dc { padding: 20px 18px; border-radius: 16px; background: #313338; }
+.dc .mention { padding: 0 3px; border-radius: 3px; background: rgba(88,101,242,.3); color: #DEE0FC; font-weight: 500; }
+.dc .emb { margin-top: 4px; max-width: 520px; display: flex; border-radius: 4px; background: #2B2D31; overflow: hidden; }
+.dc .fld b { display: block; font-size: 13px; color: #F2F3F5; margin-bottom: 2px; } .dc .fld span { font-size: 14px; color: #DBDEE1; }
+.dc .q { border-left: 4px solid #4E5058; padding-left: 10px; margin: 2px 0; } .dc .tsd { background: rgba(255,255,255,.08); border-radius: 3px; padding: 0 3px; }
+.dc a { color: #00A8FC; text-decoration: none; } .dc a:hover { text-decoration: underline; }
+@media (max-width: 860px) {
+  .app { flex-direction: column; } .side { width: auto; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side nav { flex-direction: row; flex-wrap: wrap; } .content { padding: 20px 16px 120px; } .savebar { left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a href="#/" class="row" style="gap:10px;padding:4px 8px;text-decoration:none;color:inherit" id="brand"></a>
+    <nav id="nav" aria-label="Navigation principale"></nav>
+    <div style="margin-top:auto" class="stack">
+      <div class="row" style="gap:10px;padding:8px" id="me"></div>
+    </div>
+  </aside>
+  <main class="content"><div class="stack" id="view"><div class="row dim"><span class="spin"></span> Chargement…</div></div></main>
+</div>
+<script src="/assets/ui.js"></script>
+<script src="/assets/admin.js"></script>
+<script src="/assets/admin-forms.js"></script>
+<script src="/assets/admin-hosts.js"></script>
+</body>
+</html>

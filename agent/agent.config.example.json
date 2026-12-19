@@ -1,0 +1,16 @@
+{
+  "url": "ws://localhost:3000",
+  "token": "phx_ag_COLLEZ_LE_TOKEN_ICI",
+  "sudo": false,
+  "managers": ["pm2", "docker", "systemd", "custom"],
+  "commands": {
+    "mon-bot": {
+      "cwd": "/home/bot/mon-bot",
+      "check": ["pgrep", "-f", "node /home/bot/mon-bot/index.js"],
+      "start": ["node", "/home/bot/mon-bot/index.js"],
+      "detach": true,
+      "stop": ["pkill", "-f", "node /home/bot/mon-bot/index.js"],
+      "logs": ["tail", "-n", "50", "-f", "/home/bot/mon-bot/bot.log"]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<script src="/i18n-data.js"></script>
+<script src="/assets/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premier lancement · Phénix</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 20px">
+  <div style="width:100%;max-width:440px" class="stack">
+    <div class="stack" style="align-items:center;text-align:center;gap:14px">
+      <span class="logo-mark" style="width:44px;height:44px;border-radius:13px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#09090B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-3 7-7 0-3-2-5.5-3.5-7-.4 2-1.5 3-2.5 3 0-3-1-6-4-9 0 4-5 7-5 13 0 4 3.6 7 8 7z"/></svg></span>
+      <h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-.03em">Bienvenue sur Phénix</h1>
+      <p class="muted" style="margin:0">Aucun administrateur n'existe encore. Créez le compte principal pour ouvrir le panel.</p>
+    </div>
+    <form class="card stack" style="padding:24px;border-radius:20px" id="f">
+      <label class="field">Nom du projet<input class="in" name="site_name" value="Phénix Monitoring" maxlength="80"></label>
+      <label class="field">Nom d'utilisateur<input class="in" name="username" required minlength="3" maxlength="32" pattern="[\w.\-]+" autocomplete="username"></label>
+      <label class="field">E-mail<input class="in" name="email" type="email" autocomplete="email"></label>
+      <div class="f2">
+        <label class="field">Mot de passe<input class="in" name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+        <label class="field">Confirmation<input class="in" name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+      </div>
+      <p class="small" id="err" style="color:var(--down);margin:0" role="alert"></p>
+      <button class="btn primary" style="padding:12px">Créer le compte et continuer</button>
+    </form>
+    <p class="small" style="margin:0;padding:14px 16px;border-radius:14px;background:rgba(255,106,61,.06);border:1px solid rgba(255,106,61,.2);color:var(--text-2);line-height:1.6">
+      Astuce : renseignez <code style="color:var(--accent-soft)">ADMIN_USERNAME</code> et <code style="color:var(--accent-soft)">ADMIN_PASSWORD</code> dans <code style="color:var(--accent-soft)">panel/.env</code> pour créer ce compte automatiquement au démarrage.</p>
+  </div>
+</main>
+<script src="/assets/ui.js"></script>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const err = document.getElementById('err');
+  if (f.password !== f.confirm) { err.textContent = 'Les mots de passe ne correspondent pas.'; return; }
+  try { await PHX.api('POST', '/api/setup', f); location.href = '/admin'; } catch (x) { err.textContent = x.message; }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Secrets and local configuration — never commit
+.env
+!.env.example
+agent.config.json
+game-probes/*.env
+!game-probes/*.env.example
+
+# Panel data: database, encryption key for hosting API keys, session secret
+data/
+*.db
+*.db-wal
+*.db-shm
+.hosts_key
+.jwt_secret
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local mockup
+preview.html

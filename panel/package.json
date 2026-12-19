@@ -1,0 +1,32 @@
+{
+  "name": "phenix-panel",
+  "version": "1.0.0",
+  "description": "Phénix Monitoring — panel central (API REST, WebSocket, page publique, interface admin)",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.11.5",
+    "node-cron": "^3.0.3",
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "gamedig": "^4.3.1",
+    "kafkajs": "^2.2.4",
+    "mongodb": "^7.10.1",
+    "mssql": "^12.8.9",
+    "oracledb": "^26.1.0",
+    "pg": "^8.23.1"
+  }
+}
