@@ -1,14 +1,21 @@
 # Phénix Monitoring — docker compose up -d
+# Configuration : cp panel/.env.example panel/.env, puis éditez panel/.env (lu par le service « panel »).
+# Image publiée par la release GitHub. Version figée : PHENIX_VERSION=1.2.0 docker compose up -d
+# Construire depuis les sources : docker compose up -d --build
 # Par défaut : SQLite dans le volume phenix-data.
 # MariaDB : décommentez le service « db » et mettez DB_TYPE=mysql / DB_HOST=db dans panel/.env.
 services:
   panel:
+    image: ghcr.io/patouuu/ph-nix-monitoring:${PHENIX_VERSION:-latest}
     build: ./panel
+    pull_policy: missing
     restart: unless-stopped
     env_file: ./panel/.env
     environment:
+      # Forcés dans le conteneur (le port publié se change à gauche de « ports »)
       HOST: 0.0.0.0
       PORT: 3000
+      SQLITE_PATH: /app/data/phenix.db
     ports:
       - "3000:3000"
     volumes:

@@ -65,23 +65,43 @@ Requirements: **Node.js 22.13 or later** (built-in SQLite, no native build) or *
 First get the code:
 
 ```bash
-git clone https://github.com/Patouuu/phenix-monitoring.git
-cd phenix-monitoring
-cp panel/.env.example panel/.env
+git clone https://github.com/Patouuu/ph-nix-monitoring.git
+cd ph-nix-monitoring
+```
+
+Then create the configuration file by copying the example (the example is in the `panel` folder):
+
+```bash
+cp panel/.env.example panel/.env          # Windows PowerShell: Copy-Item panel\.env.example panel\.env
 ```
 
 Edit `panel/.env` and set at least `ADMIN_USERNAME`, `ADMIN_PASSWORD` (8 characters or more, not `change-moi`) and, in production,
-`PUBLIC_URL` (for example `https://status.example.com`).
+`PUBLIC_URL` (for example `https://status.example.com`). This same `panel/.env` file is used by Docker Compose, PM2 and Node.js.
 
 #### Option 1: Docker (recommended)
 
+The panel image is published on GitHub Container Registry with every release: `ghcr.io/patouuu/ph-nix-monitoring`.
+
 ```bash
-docker compose up -d --build
+docker compose up -d                       # pulls the latest image
+PHENIX_VERSION=1.2.0 docker compose up -d  # or pin a version
+docker compose up -d --build               # or build the image from the sources
 ```
 
+- `docker-compose.yml` loads `panel/.env` into the container (`env_file`). It refuses to start if the file is missing.
+- `HOST`, `PORT` and `SQLITE_PATH` are set by `docker-compose.yml` inside the container. To change the published port, edit the left
+  side of `ports` (for example `"8080:3000"`).
 - The panel listens on port `3000`. Data (database and keys) is kept in the `phenix-data` volume.
 - For MariaDB, uncomment the `db` service in `docker-compose.yml`, then set `DB_TYPE=mysql` and `DB_HOST=db` in `panel/.env`.
 - Logs: `docker compose logs -f panel`.
+
+**Without cloning the repository**: each [release](https://github.com/Patouuu/ph-nix-monitoring/releases) ships a
+`docker-compose.yml` pinned to its version and an `env.example`. Put them in the same folder, then:
+
+```bash
+mkdir -p panel && mv env.example panel/.env   # then edit panel/.env
+docker compose up -d
+```
 
 #### Option 2: PM2
 
@@ -169,12 +189,29 @@ A detailed guide (probe types, anti-ban settings, groups, webhooks, permissions,
 ### Updating
 
 ```bash
-git pull
-docker compose up -d --build                                       # Docker
-cd panel && npm install --omit=dev && pm2 restart phenix-panel     # PM2
+docker compose pull && docker compose up -d                        # Docker (published image)
+git pull && docker compose up -d --build                           # Docker (built from the sources)
+git pull && cd panel && npm install --omit=dev && pm2 restart phenix-panel     # PM2
 ```
 
-The database is migrated automatically at start-up.
+The database is migrated automatically at start-up. Compare `panel/.env.example` with your `panel/.env` after an update: new
+settings may have been added.
+
+### Publishing a release (maintainers)
+
+The [release workflow](.github/workflows/release.yml) builds the panel image (`linux/amd64` and `linux/arm64`), pushes it to
+`ghcr.io/patouuu/ph-nix-monitoring` and creates the GitHub release with its notes, `docker-compose.yml` and `env.example`.
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+You can also start it from **Actions → Release → Run workflow** and enter the version (`1.2.0`): the tag is then created for you.
+
+- Image tags: `1.2.0`, `1.2`, `1` (from 1.0.0) and `latest`. A pre-release such as `v1.2.0-rc.1` only gets `1.2.0-rc.1`.
+- The first time, make the package public so that `docker compose pull` works without logging in: on GitHub, open
+  **Packages → ph-nix-monitoring → Package settings → Change visibility**.
 
 ### Backup
 
@@ -253,23 +290,44 @@ Prérequis : **Node.js 22.13 ou plus récent** (SQLite intégré, aucune compila
 Récupérez d'abord le code :
 
 ```bash
-git clone https://github.com/Patouuu/phenix-monitoring.git
-cd phenix-monitoring
-cp panel/.env.example panel/.env
+git clone https://github.com/Patouuu/ph-nix-monitoring.git
+cd ph-nix-monitoring
+```
+
+Créez ensuite le fichier de configuration en copiant l'exemple (il se trouve dans le dossier `panel`) :
+
+```bash
+cp panel/.env.example panel/.env          # Windows PowerShell : Copy-Item panel\.env.example panel\.env
 ```
 
 Éditez `panel/.env` et renseignez au minimum `ADMIN_USERNAME`, `ADMIN_PASSWORD` (8 caractères ou plus, pas `change-moi`) et,
-en production, `PUBLIC_URL` (par exemple `https://status.mondomaine.fr`).
+en production, `PUBLIC_URL` (par exemple `https://status.mondomaine.fr`). Ce même fichier `panel/.env` sert à Docker Compose, à PM2
+et à Node.js.
 
 #### Option 1 : Docker (conseillé)
 
+L'image du panel est publiée sur GitHub Container Registry à chaque release : `ghcr.io/patouuu/ph-nix-monitoring`.
+
 ```bash
-docker compose up -d --build
+docker compose up -d                       # télécharge la dernière image
+PHENIX_VERSION=1.2.0 docker compose up -d  # ou fixe une version
+docker compose up -d --build               # ou construit l'image depuis les sources
 ```
 
+- `docker-compose.yml` charge `panel/.env` dans le conteneur (`env_file`). Il refuse de démarrer si le fichier n'existe pas.
+- `HOST`, `PORT` et `SQLITE_PATH` sont fixés par `docker-compose.yml` dans le conteneur. Pour changer le port publié, modifiez la
+  partie gauche de `ports` (par exemple `"8080:3000"`).
 - Le panel écoute sur le port `3000`. Les données (base et clés) sont dans le volume `phenix-data`.
 - Pour MariaDB : décommentez le service `db` dans `docker-compose.yml`, puis mettez `DB_TYPE=mysql` et `DB_HOST=db` dans `panel/.env`.
 - Logs : `docker compose logs -f panel`.
+
+**Sans cloner le dépôt** : chaque [release](https://github.com/Patouuu/ph-nix-monitoring/releases) fournit un
+`docker-compose.yml` figé sur sa version et un `env.example`. Placez-les dans le même dossier, puis :
+
+```bash
+mkdir -p panel && mv env.example panel/.env   # puis éditez panel/.env
+docker compose up -d
+```
 
 #### Option 2 : PM2
 
@@ -343,12 +401,31 @@ Le guide détaillé (types de sondes, anti-ban, groupes, webhooks, permissions, 
 ### Mise à jour
 
 ```bash
-git pull
-docker compose up -d --build                                       # Docker
-cd panel && npm install --omit=dev && pm2 restart phenix-panel     # PM2
+docker compose pull && docker compose up -d                        # Docker (image publiée)
+git pull && docker compose up -d --build                           # Docker (construite depuis les sources)
+git pull && cd panel && npm install --omit=dev && pm2 restart phenix-panel     # PM2
 ```
 
-La base est mise à jour automatiquement au démarrage.
+La base est mise à jour automatiquement au démarrage. Après une mise à jour, comparez `panel/.env.example` avec votre `panel/.env` :
+de nouveaux réglages ont pu être ajoutés.
+
+### Publier une release (mainteneurs)
+
+Le [workflow de release](.github/workflows/release.yml) construit l'image du panel (`linux/amd64` et `linux/arm64`), la publie sur
+`ghcr.io/patouuu/ph-nix-monitoring` et crée la release GitHub avec ses notes, `docker-compose.yml` et `env.example`.
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+Vous pouvez aussi la lancer depuis **Actions → Release → Run workflow** en saisissant la version (`1.2.0`) : le tag est alors créé
+automatiquement.
+
+- Tags de l'image : `1.2.0`, `1.2`, `1` (à partir de 1.0.0) et `latest`. Une pré-version comme `v1.2.0-rc.1` reçoit seulement
+  `1.2.0-rc.1`.
+- La première fois, rendez le package public pour que `docker compose pull` marche sans connexion : sur GitHub, ouvrez
+  **Packages → ph-nix-monitoring → Package settings → Change visibility**.
 
 ### Sauvegarde
 

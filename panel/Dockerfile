@@ -1,6 +1,10 @@
 FROM node:24-alpine
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="Phénix Monitoring" \
+      org.opencontainers.image.version="${VERSION}"
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    PHENIX_VERSION=${VERSION}
 # iputils pour les sondes Ping
 RUN apk add --no-cache iputils
 COPY package*.json ./

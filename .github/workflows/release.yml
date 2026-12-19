@@ -1,0 +1,148 @@
+# Phénix Monitoring — release
+# Déclenchée par un tag vX.Y.Z (ex. : git tag v1.2.0 && git push origin v1.2.0)
+# ou manuellement depuis l'onglet Actions (version à saisir).
+# Construit l'image du panel (amd64 + arm64), la publie sur GHCR et crée la release GitHub.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à publier (ex. : 1.2.0, sans le v)"
+        required: true
+
+permissions:
+  contents: write   # créer le tag et la release
+  packages: write   # publier sur ghcr.io
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            v="$INPUT_VERSION"
+          else
+            v="${GITHUB_REF_NAME}"
+          fi
+          v="${v#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version invalide : '$v' (attendu : X.Y.Z ou X.Y.Z-rc.1)"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          # Les noms d'image Docker doivent être en minuscules
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          # Une pré-version (1.2.0-rc.1) ne reçoit pas le tag latest
+          if [[ "$v" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Créer le tag (lancement manuel)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::Le tag $tag existe déjà"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Release $tag"
+          git push origin "$tag"
+
+      - name: QEMU (multi-architecture)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Connexion à GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags et labels de l'image
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.version.outputs.image }}
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ steps.version.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.tag }},enable=${{ steps.version.outputs.prerelease == 'false' }}
+            type=semver,pattern={{major}},value=${{ steps.version.outputs.tag }},enable=${{ steps.version.outputs.prerelease == 'false' && !startsWith(steps.version.outputs.version, '0.') }}
+            type=raw,value=latest,enable=${{ steps.version.outputs.prerelease == 'false' }}
+          labels: |
+            org.opencontainers.image.title=Phénix Monitoring
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+
+      - name: Build et push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./panel
+          file: ./panel/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Fichiers joints à la release
+        shell: bash
+        run: |
+          mkdir -p dist
+          # docker-compose.yml figé sur la version publiée
+          sed -e "s|\${PHENIX_VERSION:-latest}|${{ steps.version.outputs.version }}|" -e "/^    build: /d" docker-compose.yml > dist/docker-compose.yml
+          # GitHub ne garde pas les noms de fichiers commençant par un point
+          cp panel/.env.example dist/env.example
+
+      - name: Release GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Phénix Monitoring ${{ steps.version.outputs.tag }}
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            dist/docker-compose.yml
+            dist/env.example
+          body: |
+            ## Image Docker
+
+            ```bash
+            docker pull ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
+            ```
+
+            Installation rapide : téléchargez `docker-compose.yml` et `env.example` ci-dessous dans un même dossier, puis :
+
+            ```bash
+            mkdir -p panel && mv env.example panel/.env   # puis éditez panel/.env
+            docker compose up -d
+            ```
