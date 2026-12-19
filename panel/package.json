@@ -1,6 +1,6 @@
 {
   "name": "phenix-panel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Phénix Monitoring — panel central (API REST, WebSocket, page publique, interface admin)",
   "main": "src/server.js",
   "private": true,
