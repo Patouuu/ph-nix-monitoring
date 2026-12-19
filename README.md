@@ -202,12 +202,17 @@ settings may have been added.
 The [release workflow](.github/workflows/release.yml) builds the panel image (`linux/amd64` and `linux/arm64`), pushes it to
 `ghcr.io/patouuu/ph-nix-monitoring` and creates the GitHub release with its notes, `docker-compose.yml` and `env.example`.
 
+Use the release script (on Windows, run it from Git Bash). It checks that the branch is clean and up to date, bumps the version
+in `panel/package.json`, commits it, then creates and pushes the `vX.Y.Z` tag that starts the workflow:
+
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+scripts/release.sh patch      # 1.0.0 -> 1.0.1 (also: minor, major, or an explicit version such as 1.4.0 / 1.4.0-rc.1)
+scripts/release.sh            # release the current version of panel/package.json
+scripts/release.sh minor -y   # without confirmation
 ```
 
-You can also start it from **Actions → Release → Run workflow** and enter the version (`1.2.0`): the tag is then created for you.
+You can also push a tag by hand (`git tag v1.2.0 && git push origin v1.2.0`) or start the workflow from
+**Actions → Release → Run workflow** and enter the version (`1.2.0`): the tag is then created for you.
 
 - Image tags: `1.2.0`, `1.2`, `1` (from 1.0.0) and `latest`. A pre-release such as `v1.2.0-rc.1` only gets `1.2.0-rc.1`.
 - The first time, make the package public so that `docker compose pull` works without logging in: on GitHub, open
@@ -414,13 +419,17 @@ de nouveaux réglages ont pu être ajoutés.
 Le [workflow de release](.github/workflows/release.yml) construit l'image du panel (`linux/amd64` et `linux/arm64`), la publie sur
 `ghcr.io/patouuu/ph-nix-monitoring` et crée la release GitHub avec ses notes, `docker-compose.yml` et `env.example`.
 
+Utilisez le script de release (sous Windows, lancez-le depuis Git Bash). Il vérifie que la branche est propre et à jour, change la
+version dans `panel/package.json`, la commite, puis crée et pousse le tag `vX.Y.Z` qui lance le workflow :
+
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+scripts/release.sh patch      # 1.0.0 -> 1.0.1 (aussi : minor, major, ou une version explicite comme 1.4.0 / 1.4.0-rc.1)
+scripts/release.sh            # publie la version actuelle de panel/package.json
+scripts/release.sh minor -y   # sans confirmation
 ```
 
-Vous pouvez aussi la lancer depuis **Actions → Release → Run workflow** en saisissant la version (`1.2.0`) : le tag est alors créé
-automatiquement.
+Vous pouvez aussi pousser un tag à la main (`git tag v1.2.0 && git push origin v1.2.0`) ou lancer le workflow depuis
+**Actions → Release → Run workflow** en saisissant la version (`1.2.0`) : le tag est alors créé automatiquement.
 
 - Tags de l'image : `1.2.0`, `1.2`, `1` (à partir de 1.0.0) et `latest`. Une pré-version comme `v1.2.0-rc.1` reçoit seulement
   `1.2.0-rc.1`.
