@@ -40,13 +40,21 @@
     }).join('') + '<a href="/" target="_blank" rel="noopener">Page publique ↗</a>';
   }
 
+  // Sidebar brand + tab icon, redrawn when the logo or the settings change.
+  A.drawBrand = () => {
+    const s = A.settings; const named = !s.logo_url || s.logo_show_name !== false;
+    document.getElementById('brand').innerHTML = `${logoMark(s.logo_url, 26, named ? '' : s.site_name)}${named ? `<span style="font-weight:600;letter-spacing:-.02em">${esc(s.site_name)}</span>` : ''}`;
+    PHX.applyFavicon(s.logo_url && s.logo_favicon !== false ? s.logo_url : null);
+  };
+
   async function boot() {
     const s = await api('GET', '/api/auth/state');
     if (!s.user) { location.href = '/login'; return; }
     A.me = s.user; A.perms = s.permissions;
     const set = await api('GET', '/api/settings'); A.settings = set.settings; A.env = set.env;
     PHX.applyAccent(A.settings.accent);
-    document.getElementById('brand').innerHTML = `${logoMark(A.settings.logo_url, 26)}<span style="font-weight:600;letter-spacing:-.02em">${esc(A.settings.site_name)}</span>`;
+    A.drawBrand();
+    document.getElementById('credit').innerHTML = PHX.creditSide();
     document.getElementById('me').innerHTML = `<span style="width:30px;height:30px;border-radius:50%;background:var(--line-2);display:grid;place-items:center;font-size:12px;font-weight:600">${esc(A.me.username[0].toUpperCase())}</span>
       <div class="grow small"><div style="font-weight:500">${esc(A.me.username)}</div><div class="dim tiny">${{ superadmin: 'Super-admin', admin: 'Admin', user: 'Utilisateur' }[A.me.role]}</div></div>
       <button class="btn ghost sm" id="logout" aria-label="Se déconnecter">Sortir</button>`;

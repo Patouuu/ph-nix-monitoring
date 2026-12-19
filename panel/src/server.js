@@ -42,7 +42,13 @@ async function main() {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue' }));
 
   // Panel language + dictionary, loaded by every page before its scripts.
-  app.get('/i18n-data.js', (req, res) => { res.type('application/javascript').set('Cache-Control', 'no-store').send(require('./i18n').clientData()); });
+  // Also carries the branding (logo, favicon), so even the login page shows it without an API call.
+  const brand = () => { const s = settings.all(); return { name: s.site_name, logo: s.logo_url || '', show_name: s.logo_show_name !== false, favicon: s.logo_favicon !== false, login: s.logo_login !== false }; };
+  app.get('/i18n-data.js', (req, res) => { res.type('application/javascript').set('Cache-Control', 'no-store').send(`${require('./i18n').clientData()}\nwindow.PHX_BRAND=${JSON.stringify(brand()).replace(/</g, '\\u003c')};`); });
+  // Uploaded logo. CSP sandbox: an SVG opened directly can never run a script.
+  const up = path.join(cfg.DATA_DIR, 'uploads');
+  app.use('/uploads', express.static(up, { maxAge: '7d', immutable: true, setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox") }));
+  app.get('/favicon.ico', (req, res) => { const b = brand(); res.redirect(b.favicon && b.logo ? b.logo : '/assets/favicon.svg'); });
   const pub = path.join(cfg.ROOT, 'public');
   // no-cache = always revalidated (ETag → 304): a panel update is picked up immediately, with no stale JS.
   app.use('/assets', express.static(path.join(pub, 'assets'), { maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
@@ -57,6 +63,7 @@ async function main() {
   app.get('/health', (req, res) => res.json({ ok: true, ts: Date.now() }));
 
   app.use((err, req, res, _next) => {
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Fichier trop lourd (2 Mo max)' });
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     console.error('[http]', err);
     res.status(500).json({ error: 'Erreur interne' });

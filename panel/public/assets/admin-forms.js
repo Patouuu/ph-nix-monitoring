@@ -365,7 +365,12 @@
       if (!tabs.some((x) => x[0] === this.tab)) this.tab = tabs[0][0];
       const B = [['incident', 'Incident en cours'], ['maint', 'Maintenances'], ['stats', 'Statistiques'], ['history', 'Historique (cases)'], ['past', 'Incidents passés']];
       let body = '';
-      if (this.tab === 'public') body = `<div class="cols"><div class="main">${card('Identité', `<div class="f2">${inp(s, 'Nom du site', 'site_name')}${inp(s, 'URL du logo', 'logo_url', { placeholder: 'https://…/logo.png' })}
+      if (this.tab === 'public') body = `<div class="cols"><div class="main">${card('Identité', `<div class="f2">${inp(s, 'Nom du site', 'site_name')}<div class="field" style="grid-column:1/-1"><span>Logo</span>
+            <div class="logo-drop" id="logodrop"><span class="logo-prev">${s.logo_url ? `<img src="${esc(s.logo_url)}" alt="Logo actuel">` : PHX.logoMark('', 46)}</span>
+              <div class="stack" style="gap:4px;min-width:0"><div style="font-weight:500;overflow-wrap:anywhere">${s.logo_url ? esc(s.logo_url.split('/').pop()) : 'Aucun logo : la flamme Phénix est utilisée'}</div><span class="hint">Glissez une image ici, ou utilisez le bouton. PNG, JPG, WebP, GIF ou SVG · 2 Mo max · carré conseillé</span></div></div>
+            <div class="row"><button type="button" class="btn primary sm" data-logoup>Envoyer un logo</button>${s.logo_url ? '<button type="button" class="btn sm" data-logodel>Supprimer</button>' : ''}<input type="file" id="logofile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden></div></div>
+          ${inp(s, 'Ou une adresse (URL)', 'logo_url', { placeholder: 'https://…/logo.png', wide: true })}
+          <div class="stack" style="gap:6px;grid-column:1/-1">${chk(s, 'Afficher le nom à côté du logo', 'logo_show_name', '', true)}${chk(s, 'Utiliser aussi comme icône d’onglet (favicon)', 'logo_favicon', '', true)}${chk(s, 'Afficher sur la page de connexion', 'logo_login', '', true)}</div>
           <label class="field">Couleur d'accent<div class="row" style="flex-wrap:nowrap"><input type="color" data-k="accent" value="${esc(s.accent)}" style="width:44px;height:38px;border:0;background:none;padding:0" aria-label="Couleur d'accent"><input class="in code" data-k="accent" value="${esc(s.accent)}"></div></label>
           ${inp(s, 'Lien Discord', 'discord_url', { placeholder: 'https://discord.gg/…' })}${inp(s, 'Texte du pied de page', 'footer_text', { wide: true })}</div>`)}
         ${card('Blocs affichés', `<div class="stack" style="gap:4px">${B.map(([k, n]) => `<button type="button" class="toggle ${s.blocks[k] !== false ? 'on' : ''}" data-block="${k}" aria-pressed="${s.blocks[k] !== false}"><span class="tr"></span>${n}</button>`).join('')}</div>`, 'Un bloc désactivé reste visible pour les admins connectés, avec un badge « Masqué au public ».')}</div>
@@ -407,6 +412,14 @@
         if (el.dataset.k === 'accent') root.querySelectorAll('[data-k="accent"]').forEach((x) => { if (x !== el) x.value = v; });
       };
       root.onclick = (e) => this.click(e);
+      const lf = document.getElementById('logofile');
+      if (lf) {
+        const dz = document.getElementById('logodrop');
+        lf.onchange = () => { if (lf.files[0]) this.uploadLogo(lf.files[0]); };
+        dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
+        dz.ondragleave = () => dz.classList.remove('over');
+        dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) this.uploadLogo(f); };
+      }
       const langSel = document.getElementById('langsel');
       // Saved at once: the server then reloads every open page (admin and public) in the new language.
       if (langSel) langSel.onchange = async () => {
@@ -420,14 +433,28 @@
       root.querySelectorAll('[data-gpubs]').forEach((i) => { i.onchange = async () => { await api('PUT', `/api/groups/${i.dataset.gpubs}`, { public: i.checked }); toast(i.checked ? 'Groupe public' : 'Groupe privé (admin uniquement)', 'ok'); await A.refreshCommon(); }; });
       root.querySelectorAll('[data-gcol]').forEach((i) => { i.onchange = async () => { await api('PUT', `/api/groups/${i.dataset.gcol}`, { collapsed: i.checked }); await A.refreshCommon(); }; });
     },
+    // Saved at once (like the language): the other unsaved fields of the form are kept.
+    async uploadLogo(f) {
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'].includes(f.type)) return toast('Format non pris en charge (PNG, JPG, WebP, GIF ou SVG)', 'err');
+      if (f.size > 2 * 1024 * 1024) return toast('Image trop lourde (2 Mo max)', 'err');
+      try {
+        const res = await fetch('/api/settings/logo', { method: 'POST', headers: { 'Content-Type': f.type }, body: f, credentials: 'same-origin' });
+        let d = null; try { d = await res.json(); } catch {}
+        if (!res.ok) throw new Error((d && d.error) || `Erreur ${res.status}`);
+        this.setLogo(d.logo_url); toast('Logo enregistré', 'ok');
+      } catch (x) { toast(x.message, 'err'); }
+    },
+    setLogo(url) { A.settings.logo_url = url; this.s.logo_url = url; A.drawBrand(); this.draw(); },
     async click(e) {
       const b = e.target.closest('button'); if (!b) return; const s = this.s;
       try {
         if (b.dataset.tab) { this.tab = b.dataset.tab; return this.draw(); }
+        if (b.dataset.logoup !== undefined) return document.getElementById('logofile').click();
+        if (b.dataset.logodel !== undefined) { await api('DELETE', '/api/settings/logo'); this.setLogo(''); return toast('Logo supprimé', 'ok'); }
         if (b.dataset.block) { s.blocks = { ...s.blocks, [b.dataset.block]: s.blocks[b.dataset.block] === false }; return this.draw(); }
         if (b.dataset.layout) { s.layout = b.dataset.layout; return this.draw(); }
         if (b.dataset.reset !== undefined) { this.s = JSON.parse(JSON.stringify(A.settings)); return this.draw(); }
-        if (b.dataset.save !== undefined) { A.settings = await api('PUT', '/api/settings', s); this.s = JSON.parse(JSON.stringify(A.settings)); PHX.applyAccent(A.settings.accent); toast('Paramètres enregistrés', 'ok'); return this.draw(); }
+        if (b.dataset.save !== undefined) { A.settings = await api('PUT', '/api/settings', s); this.s = JSON.parse(JSON.stringify(A.settings)); PHX.applyAccent(A.settings.accent); A.drawBrand(); toast('Paramètres enregistrés', 'ok'); return this.draw(); }
         if (b.dataset.gadd !== undefined) { const n = document.getElementById('gnew').value.trim(); if (!n) return; await api('POST', '/api/groups', { name: n }); await A.refreshCommon(); return this.draw(); }
         if (b.dataset.gdel) { if (!(await A.confirm('Supprimer ce groupe ? Ses sondes passeront dans « Autres ».'))) return; await api('DELETE', `/api/groups/${b.dataset.gdel}`); await A.refreshCommon(); return this.draw(); }
         if (b.dataset.gup || b.dataset.gdown) { const i = +(b.dataset.gup || b.dataset.gdown); const j = b.dataset.gup ? i - 1 : i + 1; const ids = A.groups.map((g) => g.id); [ids[i], ids[j]] = [ids[j], ids[i]]; await api('POST', '/api/groups/order', { ids }); await A.refreshCommon(); return this.draw(); }

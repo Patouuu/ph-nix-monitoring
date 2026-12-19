@@ -35,11 +35,11 @@
     const s = data.site;
     applyAccent(s.accent);
     document.title = `Statut · ${s.name}`;
-    document.getElementById('brand').innerHTML = `${logoMark(s.logo_url)}<span style="font-size:16px;font-weight:600;letter-spacing:-.02em">${esc(s.name)}</span><span class="small dim">Statut</span>`;
+    document.getElementById('brand').innerHTML = `${logoMark(s.logo_url, 30, s.show_name === false ? s.name : '')}${s.show_name !== false ? `<span style="font-size:16px;font-weight:600;letter-spacing:-.02em">${esc(s.name)}</span>` : ''}<span class="small dim">Statut</span>`;
     document.getElementById('nav').innerHTML = `${data.admin ? `<span class="k">Voir comme</span><div class="seg" role="group" aria-label="Voir comme"><button data-view="visitor" class="${viewAs === 'visitor' ? 'on' : ''}">Visiteur</button><button data-view="admin" class="${viewAs === 'admin' ? 'on' : ''}">Admin</button></div>` : ''}
       ${s.discord_url ? `<a class="btn" href="${esc(s.discord_url)}" target="_blank" rel="noopener">Discord</a>` : ''}
       <a class="btn primary" href="${data.user ? '/admin' : '/login'}">${data.user ? 'Panel' : 'Admin'}</a>`;
-    document.getElementById('foot').innerHTML = `${s.footer ? `<div>${esc(s.footer)}</div>` : ''}${s.show_refresh ? '<div id="refresh" class="stack" style="gap:2px;margin-top:12px"></div>' : ''}`;
+    document.getElementById('foot').innerHTML = `${s.footer ? `<div>${esc(s.footer)}</div>` : ''}${s.show_refresh ? '<div id="refresh" class="stack" style="gap:2px;margin-top:12px"></div>' : ''}<div style="margin-top:14px">${PHX.credit()}</div>`;
     renderAdminBar();
 
     const [title, color] = OVERALL[data.overall] || OVERALL.up;

@@ -51,7 +51,21 @@
   const T = (s) => (window.PHXI18N && window.PHXI18N.tr ? window.PHXI18N.tr(s) : s);
 
   const LOGO = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#09090B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-3 7-7 0-3-2-5.5-3.5-7-.4 2-1.5 3-2.5 3 0-3-1-6-4-9 0 4-5 7-5 13 0 4 3.6 7 8 7z"/></svg>';
-  const logoMark = (url, size = 30) => `<span class="logo-mark" style="width:${size}px;height:${size}px">${url ? `<img src="${esc(url)}" alt="">` : LOGO}</span>`;
+  const logoMark = (url, size = 30, alt = '') => `<span class="logo-mark${url ? ' custom' : ''}" style="width:${size}px;height:${size}px">${url ? `<img src="${esc(url)}" alt="${esc(alt)}">` : LOGO}</span>`;
+  // Author credit: fixed, not a setting (see LICENSE). Shown at the bottom of the status page and of the admin menu.
+  const CREDIT_URL = 'https://discord.gg/BpPWaQq';
+  const CHAT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>';
+  const credit = () => `<a class="credit" href="${CREDIT_URL}" target="_blank" rel="noopener"><span class="logo-mark" style="width:16px;height:16px;border-radius:5px">${LOGO.replace(/width="17" height="17"/, 'width="10" height="10"')}</span><span>Fait avec <b>Phénix Monitoring</b></span><span class="sep" aria-hidden="true"></span><span class="join">${CHAT}Rejoindre le Discord</span></a>`;
+  const creditSide = () => `<a class="credit-side" href="${CREDIT_URL}" target="_blank" rel="noopener">Phénix Monitoring · <span>Support Discord</span></a>`;
+  // Branding (served with /i18n-data.js): tab icon, and the logo on the login / setup pages.
+  const BRAND = window.PHX_BRAND || {};
+  function applyFavicon(url) {
+    let l = document.querySelector('link[rel="icon"]');
+    if (!l) { l = document.createElement('link'); l.rel = 'icon'; document.head.appendChild(l); }
+    l.href = url || '/assets/favicon.svg';
+  }
+  applyFavicon(BRAND.favicon && BRAND.logo ? BRAND.logo : null);
+  if (BRAND.login && BRAND.logo) document.querySelectorAll('[data-brand-mark]').forEach((m) => { m.classList.add('custom'); m.innerHTML = `<img src="${esc(BRAND.logo)}" alt="${esc(BRAND.name || '')}">`; });
 
   function timeline(updates) {
     if (!updates || !updates.length) return '<p class="dim small">Aucune mise à jour.</p>';
@@ -115,5 +129,5 @@
     document.documentElement.style.setProperty('--accent-soft', c);
   }
 
-  window.PHX = { esc, api, toast, fmt, STATUS, STATES, st, LOGO, logoMark, timeline, barsHtml, bindBars, ws, applyAccent, BAR_LBL };
+  window.PHX = { esc, api, toast, fmt, STATUS, STATES, st, LOGO, logoMark, applyFavicon, BRAND, credit, creditSide, timeline, barsHtml, bindBars, ws, applyAccent, BAR_LBL };
 })();

@@ -30,6 +30,7 @@ monitors: start, stop, restart or kill a service through an agent or a Pterodact
   coloured live console, send commands and auto-restart crashed servers.
 - **Incidents & maintenance**: automatic incidents with a public timeline, scheduled maintenance with steps, auto or manual closing.
 - **Discord webhooks**: one colour per event, role pings, anti-spam grouping, live preview and test message.
+- **Your own logo**: uploaded from the panel, shown on the status page, the admin panel, the login page, the tab icon and Discord.
 - **Public status page**: real-time updates over WebSocket, 24h/7d/30d/90d history, groups (public or private), one page per service.
 - **Users & permissions**: 14 permissions, admin account defined in `.env`.
 - **SQLite by default** (nothing to install) or **MySQL/MariaDB**.
@@ -182,13 +183,14 @@ Back up the `panel/data/` folder (or the `phenix-data` Docker volume). It holds:
 - `phenix.db`: the SQLite database;
 - `.hosts_key`: the key that decrypts the hosting API keys (without it, those keys must be entered again);
 - `.jwt_secret`: the session secret (without it, users just log in again).
+- `uploads/`: the uploaded logo.
 
 With MySQL, also back up the database. **Never publish `panel/.env` or `panel/data/`.**
 
 ### License
 
 **Use-only license. All rights reserved.** You may install and run Phénix Monitoring for your own needs. You may **not** modify it,
-redistribute it, republish it, sell it, or publish a derived or renamed version. See [LICENSE](LICENSE) for the full terms.
+redistribute it, republish it, sell it, or publish a derived or renamed version. The author credit at the bottom of the pages must stay in place. See [LICENSE](LICENSE) for the full terms.
 
 ---
 
@@ -213,6 +215,7 @@ en direct.
 - **Incidents et maintenances** : incidents automatiques avec chronologie publique, maintenances programmées avec étapes,
   clôture automatique ou manuelle.
 - **Webhooks Discord** : une couleur par événement, pings de rôles, regroupement anti-spam, aperçu en direct et message de test.
+- **Votre logo** : envoyé depuis le panel, affiché sur la page de statut, le panel admin, la page de connexion, l'onglet et Discord.
 - **Page de statut publique** : temps réel par WebSocket, historique 24 h / 7 j / 30 j / 90 j, groupes publics ou privés,
   une page par service.
 - **Utilisateurs et permissions** : 14 permissions, compte admin défini dans `.env`.
@@ -354,11 +357,12 @@ Sauvegardez le dossier `panel/data/` (ou le volume Docker `phenix-data`). Il con
 - `phenix.db` : la base SQLite ;
 - `.hosts_key` : la clé qui déchiffre les clés API des hébergeurs (sans elle, il faut ressaisir ces clés) ;
 - `.jwt_secret` : le secret des sessions (sans lui, les utilisateurs doivent juste se reconnecter).
+- `uploads/` : le logo envoyé depuis le panel.
 
 Avec MySQL, sauvegardez aussi la base. **Ne publiez jamais `panel/.env` ni `panel/data/`.**
 
 ### Licence
 
 **Licence d'utilisation seule. Tous droits réservés.** Vous pouvez installer et utiliser Phénix Monitoring pour vos propres besoins.
-Vous ne pouvez **pas** le modifier, le redistribuer, le republier, le vendre, ni publier une version dérivée ou renommée.
+Vous ne pouvez **pas** le modifier, le redistribuer, le republier, le vendre, ni publier une version dérivée ou renommée. Le crédit de l'auteur en bas des pages doit rester en place.
 Les conditions complètes sont dans [LICENSE](LICENSE) (en anglais, qui fait foi).

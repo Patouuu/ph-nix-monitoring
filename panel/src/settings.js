@@ -7,6 +7,9 @@ const DEFAULTS = {
   // Public page
   site_name: 'Phénix Monitoring',
   logo_url: '',
+  logo_show_name: true, // site name next to a custom logo
+  logo_favicon: true, // custom logo as the browser tab icon
+  logo_login: true, // custom logo on the login / setup pages
   accent: '#FF6A3D',
   discord_url: '',
   footer_text: 'Propulsé par Phénix Monitoring · auto-hébergé',

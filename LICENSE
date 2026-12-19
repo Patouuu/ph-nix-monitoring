@@ -30,7 +30,10 @@ source code visible does not make it open source.
    d) offer the Software to third parties as a hosted or managed service;
    e) remove or alter this license, copyright notices or the "Phénix
       Monitoring" name, or present the Software as your own work or under
-      another name.
+      another name;
+   f) remove, hide or change the author credit shown by the Software (the
+      "Made with Phénix Monitoring · Join the Discord" link at the bottom of
+      the status page and of the admin menu), or the address it points to.
 
    Viewing the source code, and the forking performed by the GitHub platform
    under its own Terms of Service, do not grant any right beyond those listed

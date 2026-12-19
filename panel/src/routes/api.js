@@ -1,4 +1,7 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const db = require('../db');
 const auth = require('../auth');
@@ -435,7 +438,7 @@ r.get('/settings', requireAuth, wrap(async (req, res) => {
 }));
 r.put('/settings', requirePerm('settings.manage', 'status.edit'), wrap(async (req, res) => {
   const b = req.body || {};
-  const publicKeys = ['site_name', 'logo_url', 'accent', 'discord_url', 'footer_text', 'layout', 'blocks', 'default_period', 'refresh_s', 'show_refresh'];
+  const publicKeys = ['site_name', 'logo_url', 'logo_show_name', 'logo_favicon', 'logo_login', 'accent', 'discord_url', 'footer_text', 'layout', 'blocks', 'default_period', 'refresh_s', 'show_refresh'];
   const allowed = auth.can(req.user, 'settings.manage') ? Object.keys(settings.DEFAULTS) : publicKeys;
   const patch = {};
   for (const k of allowed) if (b[k] !== undefined) patch[k] = b[k];
@@ -452,6 +455,38 @@ r.put('/settings', requirePerm('settings.manage', 'status.edit'), wrap(async (re
   const out = { ...settings.all() };
   if (out.globalping_token && !auth.can(req.user, 'settings.manage')) out.globalping_token = '••••';
   res.json(out);
+}));
+
+// Logo upload: raw image body (2 MB max), stored in data/uploads and served from /uploads.
+const LOGO_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
+const LOGO_RE = /^\/uploads\/logo-[a-f0-9]{12}\.(png|jpg|webp|gif|svg)$/;
+const uploadsDir = () => { const d = path.join(cfg.DATA_DIR, 'uploads'); fs.mkdirSync(d, { recursive: true }); return d; };
+const dropLogo = (url) => { if (LOGO_RE.test(url || '')) fs.rm(path.join(uploadsDir(), path.basename(url)), { force: true }, () => {}); };
+const looksLike = (b, ext) => {
+  if (ext === 'png') return b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (ext === 'jpg') return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (ext === 'gif') return b.subarray(0, 4).toString('latin1') === 'GIF8';
+  if (ext === 'webp') return b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP';
+  const t = b.toString('utf8');
+  return /<svg[\s>]/i.test(t.slice(0, 4096)) && !/<script|<foreignObject|javascript:/i.test(t);
+};
+r.post('/settings/logo', requirePerm('settings.manage', 'status.edit'), express.raw({ type: Object.keys(LOGO_TYPES), limit: '2mb' }), wrap(async (req, res) => {
+  const ext = LOGO_TYPES[String(req.headers['content-type'] || '').split(';')[0].trim()];
+  if (!ext || !Buffer.isBuffer(req.body) || !req.body.length) throw bad('Format non pris en charge (PNG, JPG, WebP, GIF ou SVG)');
+  if (!looksLike(req.body, ext)) throw bad('Le fichier ne correspond pas à une image valide');
+  const name = `logo-${crypto.createHash('sha256').update(req.body).digest('hex').slice(0, 12)}.${ext}`;
+  fs.writeFileSync(path.join(uploadsDir(), name), req.body);
+  const old = settings.get('logo_url'); const url = `/uploads/${name}`;
+  await settings.set({ logo_url: url });
+  if (old !== url) dropLogo(old);
+  hub().broadcastPublicRefresh();
+  res.json({ logo_url: url });
+}));
+r.delete('/settings/logo', requirePerm('settings.manage', 'status.edit'), wrap(async (req, res) => {
+  dropLogo(settings.get('logo_url'));
+  await settings.set({ logo_url: '' });
+  hub().broadcastPublicRefresh();
+  res.json({ logo_url: '' });
 }));
 
 r.get('/groups', requireAuth, wrap(async (req, res) => res.json(await db.all('SELECT * FROM status_groups ORDER BY sort, id'))));

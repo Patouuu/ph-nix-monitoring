@@ -71,7 +71,7 @@ r.get('/public/status', wrap(async (req, res) => {
   const live = probes.filter((p) => p.status !== 'paused' && !privateIds.has(p.group_id));
   const worst = live.some((p) => p.status === 'down') ? 'down' : live.some((p) => p.status === 'degraded') ? 'degraded' : live.some((p) => p.status === 'maintenance') ? 'maintenance' : 'up';
   res.json({
-    site: { name: s.site_name, logo_url: s.logo_url, accent: s.accent, discord_url: s.discord_url, footer: s.footer_text, layout: s.layout, refresh_s: s.refresh_s, show_refresh: s.show_refresh !== false },
+    site: { name: s.site_name, logo_url: s.logo_url, show_name: !s.logo_url || s.logo_show_name !== false, accent: s.accent, discord_url: s.discord_url, footer: s.footer_text, layout: s.layout, refresh_s: s.refresh_s, show_refresh: s.show_refresh !== false },
     generated_at: Date.now(),
     blocks: s.blocks, admin, user: req.user ? { username: req.user.username } : null,
     period, periodLabel: hist.label, overall: worst, counts: { incidents: openInc.length, maintenances: maints.filter((m) => m.status === 'active').length },
