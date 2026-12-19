@@ -65,7 +65,7 @@ Requirements: **Node.js 22.13 or later** (built-in SQLite, no native build) or *
 First get the code:
 
 ```bash
-git clone https://github.com/TON-PSEUDO/phenix-monitoring.git
+git clone https://github.com/Patouuu/phenix-monitoring.git
 cd phenix-monitoring
 cp panel/.env.example panel/.env
 ```
@@ -253,7 +253,7 @@ Prérequis : **Node.js 22.13 ou plus récent** (SQLite intégré, aucune compila
 Récupérez d'abord le code :
 
 ```bash
-git clone https://github.com/TON-PSEUDO/phenix-monitoring.git
+git clone https://github.com/Patouuu/phenix-monitoring.git
 cd phenix-monitoring
 cp panel/.env.example panel/.env
 ```
