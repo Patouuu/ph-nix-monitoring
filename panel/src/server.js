@@ -56,10 +56,21 @@ async function main() {
   const needSetup = async (req, res, next) => ((await auth.hasUsers()) ? next() : res.redirect('/setup'));
 
   app.get('/setup', async (req, res) => ((await auth.hasUsers()) ? res.redirect('/login') : page('setup.html')(req, res)));
-  app.get('/login', needSetup, (req, res) => (req.user ? res.redirect('/admin') : page('login.html')(req, res)));
+  // ?next=/status/<slug> (private status page): back there after login. Same-site paths only.
+  const nextOf = (req) => { const n = String(req.query.next || ''); return /^\/status\/[a-z0-9-]{1,60}$/.test(n) ? n : null; };
+  app.get('/login', needSetup, (req, res) => (req.user ? res.redirect(nextOf(req) || '/admin') : page('login.html')(req, res)));
   app.get(['/admin', '/admin/*'], needSetup, (req, res) => (req.user ? page('admin.html')(req, res) : res.redirect('/login')));
   app.get(['/', '/status'], needSetup, page('status.html'));
-  app.get('/status/:slug', needSetup, page('service.html'));
+  // /status/<slug>: an extra status page if one has this address, otherwise the detail page of a service.
+  // A private page sends visitors who are not logged in to the login page, then back here.
+  app.get('/status/:slug', needSetup, async (req, res, next) => {
+    try {
+      const pg = await db.get('SELECT private FROM status_pages WHERE slug = ?', [req.params.slug]);
+      if (!pg) return page('service.html')(req, res);
+      if (Number(pg.private) && !req.user) return res.redirect(`/login?next=${encodeURIComponent(`/status/${req.params.slug}`)}`);
+      return page('status.html')(req, res);
+    } catch (e) { next(e); }
+  });
   app.get('/health', (req, res) => res.json({ ok: true, ts: Date.now() }));
 
   app.use((err, req, res, _next) => {

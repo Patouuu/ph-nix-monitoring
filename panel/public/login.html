@@ -15,6 +15,7 @@
     <div class="stack" style="align-items:center;text-align:center;gap:12px">
       <span class="logo-mark" data-brand-mark style="width:44px;height:44px;border-radius:13px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#09090B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-3 7-7 0-3-2-5.5-3.5-7-.4 2-1.5 3-2.5 3 0-3-1-6-4-9 0 4-5 7-5 13 0 4 3.6 7 8 7z"/></svg></span>
       <h1 style="margin:0;font-size:26px;font-weight:600;letter-spacing:-.03em">Connexion au panel</h1>
+      <p class="small muted" id="privnote" style="margin:0" hidden>Cette page de statut est privée : connectez-vous pour la voir.</p>
     </div>
     <form class="card stack" style="padding:24px;border-radius:20px" id="f">
       <label class="field">Nom d'utilisateur ou e-mail<input class="in" name="username" required autocomplete="username" autofocus></label>
@@ -27,9 +28,12 @@
 </main>
 <script src="/assets/ui.js"></script>
 <script>
+if (/^\/status\//.test(new URLSearchParams(location.search).get('next') || '')) document.getElementById('privnote').hidden = false;
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try { await PHX.api('POST', '/api/auth/login', Object.fromEntries(new FormData(e.target))); location.href = '/admin'; }
+  // Back to the private status page that sent here (same-site path only), otherwise the panel.
+  const next = new URLSearchParams(location.search).get('next') || '';
+  try { await PHX.api('POST', '/api/auth/login', Object.fromEntries(new FormData(e.target))); location.href = /^\/status\/[a-z0-9-]{1,60}$/.test(next) ? next : '/admin'; }
   catch (x) { document.getElementById('err').textContent = x.message; }
 });
 </script>

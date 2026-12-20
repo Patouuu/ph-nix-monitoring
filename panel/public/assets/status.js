@@ -8,6 +8,8 @@
   const closed = JSON.parse(localStorage.getItem('phx_closed') || '{}');
   const barIndex = new Map();
   let lastAt = null; let nextAt = null; let loading = false;
+  // /status/<slug> served by this script = one of the extra status pages (the others are service detail pages).
+  const pageSlug = (location.pathname.match(/^\/status\/([a-z0-9-]+)\/?$/) || [])[1] || null;
 
   const OVERALL = {
     up: ['Tous les systèmes sont opérationnels', 'var(--ok)'], degraded: ['Services partiellement dégradés', 'var(--warn)'],
@@ -16,11 +18,26 @@
 
   async function load() {
     try {
-      data = await api('GET', `/api/public/status${period ? `?period=${period}` : ''}`);
+      const qs = new URLSearchParams();
+      if (period) qs.set('period', period);
+      if (pageSlug) qs.set('page', pageSlug);
+      data = await api('GET', `/api/public/status${qs.toString() ? `?${qs}` : ''}`);
       period = data.period;
       lastAt = Date.now(); nextAt = lastAt + Math.max(30, +data.site.refresh_s || 300) * 1000;
       render(); paintRefresh();
-    } catch (e) { nextAt = Date.now() + 30000; if (data) return; document.getElementById('main').innerHTML = `<div class="empty">Impossible de charger le statut : ${esc(e.message)}</div>`; }
+    } catch (e) {
+      // Private page: not logged in → login, then back here. Logged in without access → a clear refusal.
+      if (e.status === 401 && pageSlug) { location.href = `/login?next=${encodeURIComponent(location.pathname)}`; return; }
+      if (e.status === 403 || e.status === 404) {
+        nextAt = null; data = null;
+        document.getElementById('main').innerHTML = `<div class="card pad stack" style="max-width:520px;margin:40px auto;text-align:center;align-items:center;gap:12px">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="color:var(--down)"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <h1 style="margin:0;font-size:20px">${e.status === 403 ? 'Accès refusé' : 'Page introuvable'}</h1><p class="muted" style="margin:0">${esc(e.message)}</p>
+          <a class="btn" href="/">← Page de statut principale</a></div>`;
+        return;
+      }
+      nextAt = Date.now() + 30000; if (data) return; document.getElementById('main').innerHTML = `<div class="empty">Impossible de charger le statut : ${esc(e.message)}</div>`;
+    }
   }
 
   const isAdmin = () => data && data.admin && viewAs === 'admin';
@@ -34,7 +51,7 @@
   function render() {
     const s = data.site;
     applyAccent(s.accent);
-    document.title = `Statut · ${s.name}`;
+    document.title = data.page ? `${data.page.name} · ${s.name}` : `Statut · ${s.name}`;
     document.getElementById('brand').innerHTML = `${logoMark(s.logo_url, 30, s.show_name === false ? s.name : '')}${s.show_name !== false ? `<span style="font-size:16px;font-weight:600;letter-spacing:-.02em">${esc(s.name)}</span>` : ''}<span class="small dim">Statut</span>`;
     document.getElementById('nav').innerHTML = `${data.admin ? `<span class="k">Voir comme</span><div class="seg" role="group" aria-label="Voir comme"><button data-view="visitor" class="${viewAs === 'visitor' ? 'on' : ''}">Visiteur</button><button data-view="admin" class="${viewAs === 'admin' ? 'on' : ''}">Admin</button></div>` : ''}
       ${s.discord_url ? `<a class="btn" href="${esc(s.discord_url)}" target="_blank" rel="noopener">Discord</a>` : ''}
@@ -51,6 +68,8 @@
         <span class="dot" style="background:${color};box-shadow:0 0 0 4px color-mix(in srgb, ${color} 20%, transparent)"></span>${bits.length ? esc(bits.join(' · ')) : 'Aucun incident'}</div>
       <h1 style="margin:0;font-size:clamp(30px,5vw,44px);font-weight:600;letter-spacing:-.035em;line-height:1.05">${title}</h1>
       <p class="muted" style="margin:0;font-size:15px">Mis à jour en temps réel · ${fmt.full(Date.now())}</p></section>`;
+    if (data.page) html = `<div class="row" style="gap:10px;margin-bottom:-12px"><span style="font-size:13px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">${esc(data.page.name)}</span>
+      ${data.page.private ? '<span class="pill" style="background:var(--surface-2);border:1px solid var(--line-2);color:var(--muted)">Page privée</span>' : ''}<span class="grow"></span><a class="small" href="/">Page principale →</a></div>` + html;
 
     html += wrapBlock('incident', data.incidents.map((i) => {
       const last = i.updates[0] || {};
@@ -81,7 +100,9 @@
     html += `<div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:18px;font-weight:600">Services</h2>
       <div class="row"><span class="k">${esc(data.periodLabel)}</span><div class="seg" role="group" aria-label="Période">${['24h', '7j', '30j', '90j'].map((p) => `<button data-period="${p}" class="${p === period ? 'on' : ''}">${fmt.lang === 'fr' ? p : p.replace('j', 'd')}</button>`).join('')}</div></div></div>`;
     barIndex.clear();
-    html += `<div class="stack" style="gap:${modern ? 40 : 14}px" id="groups">${data.groups.filter((g) => !g.private || isAdmin()).map((g) => (modern ? groupModern(g) : groupClassic(g))).join('') || '<div class="empty">Aucun service public pour le moment.</div>'}</div>`;
+    // Probes kept off the public pages (private group, hidden tag) stay visible to admins only, with a badge.
+    const shown = data.groups.filter((g) => !g.private || isAdmin()).map((g) => ({ ...g, items: g.items.filter((p) => !p.private || isAdmin()) })).filter((g) => g.items.length);
+    html += `<div class="stack" style="gap:${modern ? 40 : 14}px" id="groups">${shown.map((g) => (modern ? groupModern(g) : groupClassic(g))).join('') || '<div class="empty">Aucun service public pour le moment.</div>'}</div>`;
     if (!modern) html += `<div class="row legend small dim" style="gap:16px;margin-top:-12px"><span><i style="background:var(--ok)"></i>Opérationnel</span><span><i style="background:var(--warn)"></i>Dégradé</span><span><i style="background:var(--down)"></i>Panne</span><span><i style="background:var(--maint)"></i>Maintenance</span><span><i style="background:var(--line-2)"></i>Pas de données</span></div>`;
 
     html += wrapBlock('past', `<section class="stack" style="gap:12px"><h2 style="margin:0;font-size:15px;font-weight:600">Incidents passés</h2>
@@ -94,7 +115,8 @@
     main.innerHTML = html;
   }
 
-  const isOpen = (g) => (closed[g.id] !== undefined ? !closed[g.id] : !g.collapsed);
+  const ck = (g) => (pageSlug ? `${pageSlug}:${g.id}` : String(g.id));
+  const isOpen = (g) => (closed[ck(g)] !== undefined ? !closed[ck(g)] : !g.collapsed);
   function groupSummary(g) {
     const rank = { up: 0, paused: 0, pending: 0, maintenance: 1, degraded: 2, down: 3 };
     const worst = g.items.reduce((a, p) => (rank[p.status] > rank[a] ? p.status : a), 'up');
@@ -102,23 +124,23 @@
   }
   function groupClassic(g) {
     const open = isOpen(g); const sm = groupSummary(g);
-    return `<section class="card grp${open ? '' : ' closed'}"><button class="grp-head" data-grp="${g.id}" aria-expanded="${open}">
-      <span class="dim" style="width:12px">${open ? '▾' : '▸'}</span><span style="font-size:15px;font-weight:600">${esc(g.name)}</span><span class="k">${g.items.length} service${g.items.length > 1 ? 's' : ''}</span>${g.private ? '<span class="ao">Groupe privé · visible admin</span>' : ''}
+    return `<section class="card grp${open ? '' : ' closed'}"><button class="grp-head" data-grp="${esc(g.id)}" aria-expanded="${open}">
+      <span class="dim" style="width:12px">${open ? '▾' : '▸'}</span>${g.color ? `<span class="dot" style="width:8px;height:8px;background:${esc(g.color)}"></span>` : ''}<span style="font-size:15px;font-weight:600">${esc(g.name)}</span><span class="k">${g.items.length} service${g.items.length > 1 ? 's' : ''}</span>${g.private ? '<span class="ao">Groupe privé · visible admin</span>' : ''}
       <span class="grow"></span><span class="small ${st(sm.worst)} st-text">● ${esc(sm.text)}</span></button>
       ${open ? g.items.map((p) => { barIndex.set(String(p.id), p.bars); return `<div class="svc ${st(p.status)}">
         <div class="row"><span class="st-dot"></span><a href="/status/${esc(p.slug)}" style="font-size:15px;font-weight:500;color:var(--text);text-decoration:none">${esc(p.name)}</a>
-        <span class="small dim">${esc(p.info || '')}</span><span class="grow"></span><span class="small st-text">${STATUS[p.status] || p.status}</span>
+        ${p.private && !g.private ? '<span class="ao">Masqué au public · visible admin</span>' : ''}<span class="small dim">${esc(p.info || '')}</span><span class="grow"></span><span class="small st-text">${STATUS[p.status] || p.status}</span>
         <span class="mono small muted" style="min-width:70px;text-align:right">${fmt.pct(p.uptime)}</span></div>
         ${showBlock('history') ? `<div data-probe="${p.id}" class="${blockOn('history') ? '' : 'hidden-block'}">${barsHtml(p.bars, { href: `/status/${p.slug}` })}</div>` : ''}</div>`; }).join('') : ''}
     </section>`;
   }
   function groupModern(g) {
     const open = isOpen(g); const sm = groupSummary(g);
-    return `<section class="stack" style="gap:16px"><button class="row" data-grp="${g.id}" aria-expanded="${open}" style="background:none;border:0;color:var(--text);cursor:pointer;padding:0;text-align:left;align-items:baseline;gap:12px;flex-wrap:nowrap">
-      <span style="font-size:13px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">${esc(g.name)}</span><span class="k">${g.items.length} service${g.items.length > 1 ? 's' : ''}</span>${g.private ? '<span class="ao">Groupe privé · visible admin</span>' : ''}
+    return `<section class="stack" style="gap:16px"><button class="row" data-grp="${esc(g.id)}" aria-expanded="${open}" style="background:none;border:0;color:var(--text);cursor:pointer;padding:0;text-align:left;align-items:baseline;gap:12px;flex-wrap:nowrap">
+      ${g.color ? `<span class="dot" style="width:8px;height:8px;background:${esc(g.color)};align-self:center"></span>` : ''}<span style="font-size:13px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">${esc(g.name)}</span><span class="k">${g.items.length} service${g.items.length > 1 ? 's' : ''}</span>${g.private ? '<span class="ao">Groupe privé · visible admin</span>' : ''}
       <span style="flex:1;height:1px;background:var(--line);align-self:center"></span><span class="small ${st(sm.worst)} st-text">${esc(sm.text)} ${open ? '▾' : '▸'}</span></button>
       ${open ? `<div class="grid" style="--min:300px;gap:16px">${g.items.map((p) => { barIndex.set(String(p.id), p.bars); return `<div class="card mcard ${st(p.status)}">
-        <div class="row" style="flex-wrap:nowrap"><a href="/status/${esc(p.slug)}" style="font-size:16px;font-weight:500;color:var(--text);text-decoration:none">${esc(p.name)}</a><span class="grow"></span>
+        <div class="row" style="flex-wrap:nowrap"><a href="/status/${esc(p.slug)}" style="font-size:16px;font-weight:500;color:var(--text);text-decoration:none">${esc(p.name)}</a>${p.private && !g.private ? '<span class="ao">Masqué au public</span>' : ''}<span class="grow"></span>
         <span class="row small st-text" style="gap:6px;flex-wrap:nowrap"><span class="dot" style="width:6px;height:6px;background:var(--c)"></span>${STATUS[p.status] || p.status}</span></div>
         <div><div style="font-size:34px;font-weight:600;letter-spacing:-.04em;line-height:1">${fmt.pct(p.uptime)}</div><div class="k" style="margin-top:6px">uptime · ${({ '24h': '24 h', '7j': '7 jours', '30j': '30 jours', '90j': '90 jours' })[period]}</div></div>
         ${showBlock('history') ? `<div data-probe="${p.id}" class="${blockOn('history') ? '' : 'hidden-block'}">${barsHtml(p.bars, { modern: true, href: `/status/${p.slug}` })}</div>` : ''}
@@ -146,8 +168,8 @@
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.period) { period = t.dataset.period; history.replaceState(null, '', `?period=${period}`); load(); }
-    else if (t.dataset.grp !== undefined) { const g = data.groups.find((x) => String(x.id) === t.dataset.grp); closed[t.dataset.grp] = isOpen(g); localStorage.setItem('phx_closed', JSON.stringify(closed)); render(); }
+    if (t.dataset.period) { period = t.dataset.period; history.replaceState(null, '', `${location.pathname}?period=${period}`); load(); }
+    else if (t.dataset.grp !== undefined) { const g = data.groups.find((x) => String(x.id) === t.dataset.grp); closed[ck(g)] = isOpen(g); localStorage.setItem('phx_closed', JSON.stringify(closed)); render(); }
     else if (t.dataset.view) { viewAs = t.dataset.view; render(); }
     else if (t.dataset.panel !== undefined) { panelOpen = !panelOpen; renderAdminBar(); }
     else if (t.dataset.block) { saveSetting({ blocks: { ...data.blocks, [t.dataset.block]: data.blocks[t.dataset.block] === false } }); }

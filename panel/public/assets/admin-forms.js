@@ -156,7 +156,7 @@
         </div><div class="aside">
         ${card('Incidents', `<div><div class="k" style="margin-bottom:6px">Ouverture</div><div class="seg full">${[['auto', 'Automatique à chaque panne'], ['manual', 'Manuelle']].map(([k, n]) => `<button type="button" data-set="incident_open:${k}" class="${d.incident_open === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           <div><div class="k" style="margin-bottom:6px">Clôture</div><div class="seg full">${[['auto', 'Auto + message'], ['manual', 'Par un admin']].map(([k, n]) => `<button type="button" data-set="incident_close:${k}" class="${d.incident_close === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`)}
-        ${card('Notifications', `<div class="field">Webhooks<div class="stack" style="gap:6px">
+        ${card('Notifications', `${this.muteHtml(d)}<hr class="sep"><div class="field">Webhooks<div class="stack" style="gap:6px">
           <label class="ck"><input type="radio" name="hk" value="default" ${!Array.isArray(hookSel) ? 'checked' : ''}>Webhooks par défaut</label>
           <label class="ck"><input type="radio" name="hk" value="custom" ${Array.isArray(hookSel) ? 'checked' : ''}>Choisir</label>
           ${Array.isArray(hookSel) ? `<div class="row" style="gap:6px">${this.hooks.map((h) => `<button type="button" class="chip ${hookSel.includes(h.id) ? 'on' : ''}" data-hook="${h.id}">${esc(h.name)}</button>`).join('') || '<span class="hint">Aucun webhook. <a href="#/webhooks">Créer</a></span>'}</div>` : ''}</div></div>
@@ -165,7 +165,7 @@
           <span class="hint">Discord → Paramètres → Rôles → clic droit → Copier l'identifiant. Les pings sont ajoutés hors de l'embed.</span></div>`)}
         ${card('Page publique', `${chk(d, 'Afficher sur la page de statut', 'public')}
           ${d.public ? `<div class="stack" style="gap:6px">${chk(d, 'Afficher la latence', 'public_opts.show_latency')}${['discord', 'node'].includes(t) ? chk(d, 'Afficher le nombre de serveurs', 'public_opts.show_guilds') + chk(d, 'Afficher le nombre de membres', 'public_opts.show_members') : ''}${['gamedig', 'steam', 'rcon', 'gameprobe', 'push'].includes(t) ? chk(d, 'Afficher les joueurs', 'public_opts.show_players') : ''}</div>` : ''}`)}
-        ${card('Organisation', `${inp(d, 'Description (publique)', 'description', { area: true, rows: 2 })}${inp(d, 'Étiquettes', 'tags_txt', { placeholder: 'prod, eu-west', hint: 'Séparées par des virgules.' })}`)}
+        ${card('Organisation', `${inp(d, 'Description (publique)', 'description', { area: true, rows: 2 })}${this.tagsHtml(d)}`)}
         </div></form>
         <div class="savebar"><div class="row" style="max-width:1320px;margin:0 auto;padding:12px 32px">
           <span class="small dim grow" id="testres">${this.lastTest ? this.lastTest : ''}</span>
@@ -173,13 +173,41 @@
 
       // derived text fields
       const ac = document.querySelector('[data-k="config.accepted_codes_txt"]'); if (ac) ac.value = (c.accepted_codes || ['200-299']).join(', ');
-      const tg = document.querySelector('[data-k="tags_txt"]'); if (tg) tg.value = (d.tags || []).join(', ');
       if (this.menu) { const tq = document.getElementById('tq'); tq.focus(); tq.setSelectionRange(tq.value.length, tq.value.length); tq.oninput = () => { this.q = tq.value; this.draw(); }; }
 
       const root = $view();
       root.oninput = (e) => this.onField(e);
       root.onchange = (e) => this.onField(e);
       root.onclick = (e) => this.click(e);
+      root.onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'tagin') { e.preventDefault(); const b = root.querySelector('button[data-addtag=""]'); if (b) b.click(); } };
+    },
+    // Tags: chips of the probe's tags, a field to add one (existing ones suggested), colours from Étiquettes & pages → Étiquettes.
+    tagsHtml(d) {
+      const mine = d.tags || [];
+      const others = (A.tags || []).map((t) => t.name).filter((n) => !mine.includes(n));
+      return `<div class="field">Étiquettes
+        <div class="row" style="gap:6px">${mine.map((t, i) => `<span class="tagc" style="font-size:12px;padding:2px 4px 2px 9px"><span class="d" style="background:${esc(A.tagColor(t))}"></span>${esc(t)}<button type="button" data-deltag="${i}" aria-label="Retirer ${esc(t)}" style="background:none;border:0;color:var(--dim);cursor:pointer;padding:0 4px;font-size:12px">✕</button></span>`).join('') || '<span class="hint">Aucune étiquette.</span>'}</div>
+        <div class="row" style="flex-wrap:nowrap;gap:6px"><input class="in" id="tagin" maxlength="30" list="tagsug" placeholder="ex. prod, client-x, interne" aria-label="Nouvelle étiquette" autocomplete="off"><button type="button" class="btn sm" data-addtag>Ajouter</button></div>
+        <datalist id="tagsug">${others.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+        ${others.length ? `<div class="row" style="gap:6px">${others.slice(0, 12).map((n) => `<button type="button" class="tagf" data-addtag="${esc(n)}" style="min-height:26px"><span class="d" style="background:${esc(A.tagColor(n))}"></span>+ ${esc(n)}</button>`).join('')}</div>` : ''}
+        <span class="hint">Servent à filtrer la liste, à agir sur plusieurs sondes et à remplir les pages de statut. Couleurs dans <a href="#/labels/tags">Étiquettes & pages</a>.</span></div>`;
+    },
+    // Mute: the probe keeps checking and recording, but sends no alert (see src/mute.js).
+    muteHtml(d) {
+      const m = d.notifications.mute || { on: false };
+      const DUR = [['1h', '1 heure', 3600e3], ['24h', '24 heures', 864e5], ['7j', '7 jours', 7 * 864e5], ['date', 'Jusqu’à une date…'], ['inf', 'Jusqu’à réactivation']];
+      const cur = DUR.find((x) => x[0] === m.dur) || DUR[0];
+      const until = m.dur === 'inf' ? null : m.until || (cur[2] ? Date.now() + cur[2] : null);
+      const txt = m.dur === 'inf' ? 'Reste muette tant que vous ne la réactivez pas.' : m.dur === 'date' && !m.until ? 'Choisissez la date et l’heure de fin.'
+        : `Redevient sonore le ${fmt.dayTime(until)}${m.until ? '' : ' (compté à partir de l’enregistrement)'}.`;
+      return `<button type="button" class="toggle ${m.on ? 'on' : ''}" data-mute aria-pressed="${!!m.on}" style="align-items:flex-start"><span class="tr" style="margin-top:2px"></span><span class="stack" style="gap:2px"><span style="font-weight:500">Rendre la sonde muette</span><span class="hint">Les tests, l’historique et la page de statut continuent ; seules les alertes sont coupées.</span></span></button>
+        ${m.on ? `<div class="stack" style="gap:10px;padding-left:44px">
+          <div class="field">Durée<div class="row" style="gap:6px">${DUR.map(([k, l]) => `<button type="button" class="chip ${m.dur === k ? 'on' : ''}" data-mdur="${k}" aria-pressed="${m.dur === k}">${l}</button>`).join('')}</div>
+            ${m.dur === 'date' ? `<input class="in" type="datetime-local" id="mdate" value="${m.until ? fmt.localInput(m.until) : ''}" aria-label="Fin du mode muet">` : ''}<span class="hint">${txt}</span></div>
+          <div class="stack" style="gap:6px">${chk(d, 'Couper toutes les alertes (Discord, webhooks)', 'notifications.mute.alerts', '', true)}
+            ${m.alerts === false ? chk(d, 'Couper seulement les mentions de rôles Discord', 'notifications.mute.roles', 'Les alertes partent, sans pinger personne.', true) : ''}
+            ${chk(d, 'Ne pas ouvrir d’incident automatiquement', 'notifications.mute.incidents', 'Les pannes restent dans l’historique, marquées « survenu en mode muet ».')}</div>
+          ${inp(d, 'Raison (facultatif, visible dans le panel)', 'notifications.mute.reason', { placeholder: 'ex. Migration du serveur en cours' })}</div>` : ''}`;
     },
     ctlOf(d) {
       if (AGENT.includes(d.type)) return 'agent';
@@ -274,6 +302,8 @@
         if (e.type === 'change' && /^(config\.auth\.type|agent_id|autorestart\.enabled|public|config\.gp_type|agent_target\.host_id|agent_target\.own\.enabled)$/.test(el.dataset.k)) this.draw();
       }
       if (e.target.name === 'hk' && e.type === 'change') { this.d.notifications.webhooks = e.target.value === 'custom' ? [] : null; this.draw(); }
+      if (e.target.id === 'mdate' && e.type === 'change') { const t = new Date(e.target.value).getTime(); this.d.notifications.mute.until = Number.isFinite(t) ? t : null; this.dirty = true; this.draw(); }
+      if (el && el.dataset.k === 'notifications.mute.alerts' && e.type === 'change') this.draw();
     },
     collect() {
       const d = JSON.parse(JSON.stringify(this.d));
@@ -316,6 +346,16 @@
       }
       if (b.dataset.addsch !== undefined) { d.schedules.push({ cron: '0 4 * * *', label: 'Redémarrage quotidien', maintenance: true, enabled: true }); return this.draw(); }
       if (b.dataset.delsch) { d.schedules.splice(+b.dataset.delsch, 1); return this.draw(); }
+      if (b.dataset.mute !== undefined) { d.notifications.mute = d.notifications.mute && d.notifications.mute.on ? { on: false } : { on: true, dur: '1h', until: null, alerts: true, roles: true, incidents: false, reason: '' }; return this.draw(); }
+      if (b.dataset.mdur) { const mu = d.notifications.mute; mu.dur = b.dataset.mdur; mu.until = null; return this.draw(); }
+      if (b.dataset.addtag !== undefined) {
+        const inpT = document.getElementById('tagin');
+        const v = (b.dataset.addtag || (inpT ? inpT.value : '')).trim().replace(/\s+/g, ' ').slice(0, 30);
+        if (!v) { if (inpT) inpT.focus(); return; }
+        d.tags = [...new Set([...(d.tags || []), v])].slice(0, 20); this.draw();
+        const n = document.getElementById('tagin'); if (n) n.focus(); return;
+      }
+      if (b.dataset.deltag !== undefined) { d.tags.splice(+b.dataset.deltag, 1); return this.draw(); }
       if (b.dataset.hook) { const id = +b.dataset.hook; const l = d.notifications.webhooks; const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); return this.draw(); }
       if (b.dataset.addrole !== undefined) {
         const id = document.getElementById('rid').value.trim(); const name = document.getElementById('rname').value.trim();
@@ -353,7 +393,9 @@
   // ======================= Settings =======================
   A.views.settings = {
     tab: 'public',
-    async render() {
+    async render(parts) {
+      if (parts && ['tags', 'pages'].includes(parts[1])) { location.replace(`#/labels/${parts[1]}`); return; }
+      if (parts && parts[1]) this.tab = parts[1];
       const s = await api('GET', '/api/settings'); A.settings = s.settings; A.env = s.env;
       await A.refreshCommon();
       this.s = JSON.parse(JSON.stringify(A.settings));
@@ -448,7 +490,7 @@
     async click(e) {
       const b = e.target.closest('button'); if (!b) return; const s = this.s;
       try {
-        if (b.dataset.tab) { this.tab = b.dataset.tab; return this.draw(); }
+        if (b.dataset.tab) { this.tab = b.dataset.tab; history.replaceState(null, '', `#/settings/${b.dataset.tab}`); return this.draw(); }
         if (b.dataset.logoup !== undefined) return document.getElementById('logofile').click();
         if (b.dataset.logodel !== undefined) { await api('DELETE', '/api/settings/logo'); this.setLogo(''); return toast('Logo supprimé', 'ok'); }
         if (b.dataset.block) { s.blocks = { ...s.blocks, [b.dataset.block]: s.blocks[b.dataset.block] === false }; return this.draw(); }
@@ -463,6 +505,219 @@
         if (b.dataset.arot) { if (!(await A.confirm('Régénérer le token ? L’agent actuel sera déconnecté jusqu’à mise à jour de sa config.'))) return; await api('POST', `/api/agents/${b.dataset.arot}/token`); await A.refreshCommon(); return this.draw(); }
         if (b.dataset.adel) { if (!(await A.confirm('Supprimer cet agent ? Les sondes liées seront détachées.'))) return; await api('DELETE', `/api/agents/${b.dataset.adel}`); await A.refreshCommon(); return this.draw(); }
       } catch (x) { toast(x.message, 'err'); }
+    },
+  };
+
+  // ======================= Étiquettes & pages =======================
+  // Tags, extra status pages (public or private) and the access groups that open private pages.
+  A.views.labels = {
+    tab: 'tags',
+    async render(parts) {
+      if (parts && parts[1]) this.tab = parts[1];
+      this.pg = null;
+      await A.refreshCommon();
+      [this.pages, this.ugroups, this.users] = await Promise.all([
+        can('status.edit') ? api('GET', '/api/status-pages').catch(() => []) : [],
+        can('status.edit') || can('users.manage') ? api('GET', '/api/user-groups').catch(() => []) : [],
+        can('users.manage') ? api('GET', '/api/users').catch(() => []) : []]);
+      this.draw();
+    },
+    draw() {
+      const tabs = [['tags', 'Étiquettes', can('probes.view'), (A.tags || []).length], ['pages', 'Pages de statut', can('status.edit'), this.pages.length],
+        ['groups', 'Groupes d’accès', can('users.manage') || can('status.edit'), this.ugroups.length]].filter((x) => x[2]);
+      if (!tabs.length) { $view().innerHTML = '<div class="empty">Accès refusé</div>'; return; }
+      if (!tabs.some((x) => x[0] === this.tab)) this.tab = tabs[0][0];
+      const body = this.tab === 'tags' ? this.tagsBody() : this.tab === 'pages' ? this.pagesBody() : this.groupsBody();
+      $view().innerHTML = `<div class="page-h"><div><h1>Étiquettes & pages</h1><p class="small dim" style="margin:4px 0 0">Les étiquettes rangent les sondes ; les pages de statut les montrent à qui vous voulez ; les groupes d’accès ouvrent les pages privées.</p></div></div>
+        <nav class="tabs">${tabs.map(([k, n, , c]) => `<button data-tab="${k}" class="${this.tab === k ? 'on' : ''}">${n} <span class="dim small">${c || ''}</span></button>`).join('')}</nav><div class="stack">${body}</div>`;
+      const root = $view();
+      root.oninput = root.onchange = (e) => { if (this.extraField(e)) return; this.groupField(e); };
+      root.onclick = async (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        try {
+          if (b.dataset.tab) { this.tab = b.dataset.tab; this.pg = null; history.replaceState(null, '', `#/labels/${b.dataset.tab}`); return this.draw(); }
+          if (await this.extraClick(b)) return;
+          await this.groupClick(b);
+        } catch (x) { toast(x.message, 'err'); }
+      };
+    },
+    // ---------- Étiquettes ----------
+    tagsBody() {
+      const tags = A.tags || []; const m = can('probes.manage');
+      if (!tags.length) return card('Étiquettes', '<p class="hint" style="margin:0">Aucune étiquette pour l’instant. Ajoutez-en dans le formulaire d’une sonde (carte « Organisation ») ou en sélectionnant plusieurs sondes dans la liste.</p>');
+      const same = (a, b) => String(a || '').toUpperCase() === String(b || '').toUpperCase();
+      return card('Étiquettes', `<div class="stack" style="gap:0">${tags.map((t, i) => { const c = A.tagColor(t.name); return `<div class="stack" style="gap:10px;padding:14px 0;${i ? 'border-top:1px solid var(--line)' : ''}">
+        <div class="row" style="gap:10px"><span style="width:12px;height:12px;border-radius:50%;background:${esc(c)};flex:none"></span>
+          ${m ? `<input class="in" style="flex:0 1 220px;font-weight:600" value="${esc(t.name)}" data-tname="${esc(t.name)}" maxlength="30" aria-label="Nom de l’étiquette ${esc(t.name)}">` : `<span style="font-weight:600">${esc(t.name)}</span>`}
+          <span class="small dim">${t.count} sonde${t.count > 1 ? 's' : ''}</span>${t.hidden ? '<span class="tag">Masquée des pages publiques</span>' : ''}<span class="grow"></span>
+          <span class="small dim">Aperçu</span>${A.tagChip(t.name)}<span class="pill" style="background:${esc(c)};color:${A.onColor(c)};font-weight:600">${esc(t.name)}</span>
+          ${m ? `<button type="button" class="btn sm ghost" data-tdel="${esc(t.name)}" style="color:var(--down)" aria-label="Supprimer l’étiquette ${esc(t.name)}">Supprimer</button>` : ''}</div>
+        ${m ? `<div class="row" style="gap:8px;padding-left:22px"><span class="k" style="width:60px">Couleur</span>${A.TAG_PALETTE.map(([n, hex]) => `<button type="button" class="sw ${same(hex, t.color) ? 'on' : ''}" style="background:${hex}" data-tcolor="${esc(t.name)}" data-hex="${hex}" aria-label="${n}" aria-pressed="${same(hex, t.color)}"></button>`).join('')}
+          <input type="color" value="${esc(c)}" data-tpick="${esc(t.name)}" aria-label="Couleur personnalisée pour ${esc(t.name)}" style="width:34px;height:34px;border:1px solid var(--line-2);border-radius:8px;background:none;padding:0;cursor:pointer">
+          <input class="in code" style="width:100px" value="${esc(t.color || '')}" placeholder="${esc(c)}" maxlength="7" data-thex="${esc(t.name)}" aria-label="Code couleur de ${esc(t.name)}" spellcheck="false">
+          ${t.color ? `<button type="button" class="btn sm ghost" data-tcolor="${esc(t.name)}" data-hex="">Couleur auto</button>` : ''}
+          <label class="ck small" style="margin-left:auto"><input type="checkbox" data-thid="${esc(t.name)}" ${t.hidden ? 'checked' : ''}>Masquer des pages publiques</label></div>` : ''}</div>`; }).join('')}</div>`,
+      'Une étiquette masquée retire ses sondes de la page publique et des pages publiques supplémentaires ; elles restent visibles dans le panel, pour les admins et sur les pages privées. Renommer ou supprimer s’applique à toutes les sondes.');
+    },
+    async saveTag(name, patch) {
+      try { await api('PUT', `/api/tags/${encodeURIComponent(name)}`, patch); await A.refreshCommon(); this.draw(); }
+      catch (x) { toast(x.message, 'err'); this.draw(); }
+    },
+    // ---------- Pages de statut ----------
+    // Probes a page will show (same rules as the server, src/routes/public.js).
+    pageProbes(pg) {
+      const hidden = new Set((A.tags || []).filter((t) => t.hidden).map((t) => t.name));
+      const priv = new Set(A.groups.filter((g) => Number(g.public) === 0).map((g) => g.id));
+      const on = (x, p) => x.probe_ids.includes(p.id) || (p.tags || []).some((t) => x.tags.includes(t));
+      const others = (this.pages || []).filter((x) => x.id !== pg.id);
+      const reserved = (p) => others.some((x) => x.private && on(x, p)) || (!pg.hide_main && others.some((x) => x.hide_main && !x.private && on(x, p)));
+      return A.probes.filter((p) => p.active && !p.parent_id && on(pg, p)
+        && (pg.private || (Number(p.public) === 1 && !priv.has(p.group_id) && !(p.tags || []).some((t) => hidden.has(t)) && !reserved(p))));
+    },
+    pagesBody() {
+      if (this.pg) return this.pageForm();
+      const ug = (id) => (this.ugroups.find((g) => g.id === id) || {}).name;
+      return `<div class="row" style="justify-content:space-between"><p class="hint" style="margin:0;flex:1 1 400px">En plus de la page principale, créez des pages qui ne montrent que certaines sondes (par étiquette ou une par une) : une page par client, une page interne… Rien n’est créé automatiquement.</p>
+        <button type="button" class="btn primary" data-pgnew>+ Nouvelle page</button></div>
+        ${this.pages.length ? this.pages.map((pg) => { const n = this.pageProbes(pg).length; return `<section class="card pad stack" style="gap:10px"><div class="row">
+          <span style="font-weight:600;font-size:15px">${esc(pg.name)}</span><a class="mono small" href="/status/${esc(pg.slug)}" target="_blank" rel="noopener">/status/${esc(pg.slug)} ↗</a>
+          ${pg.private ? '<span class="pill" style="background:var(--surface-2);border:1px solid var(--line-2);color:var(--muted)">Privée</span>' : '<span class="pill" style="background:rgba(61,214,140,.1);color:var(--ok)">Publique</span>'}
+          ${pg.hide_main && !pg.private ? '<span class="pill" style="background:var(--surface-2);border:1px solid var(--line-2);color:var(--muted)">Hors page principale</span>' : ''}
+          <span class="grow"></span><label class="ck small" title="Page privée : seuls les groupes d’accès choisis, après connexion"><input type="checkbox" data-pgpub="${pg.id}" ${pg.private ? 'checked' : ''}>Privée</label><button type="button" class="btn sm" data-pgedit="${pg.id}">Modifier</button><button type="button" class="btn sm ghost" data-pgdel="${pg.id}" style="color:var(--down)">Supprimer</button></div>
+          <div class="row small" style="gap:6px">${pg.tags.map((t) => A.tagChip(t)).join('')}${pg.probe_ids.length ? `<span class="dim">+ ${pg.probe_ids.length} sonde(s) choisie(s) à la main</span>` : ''}<span class="dim">· ${n} sonde${n > 1 ? 's' : ''} affichée${n > 1 ? 's' : ''}</span></div>
+          ${pg.private ? `<div class="small muted">Visible par : ${pg.user_groups.map(ug).filter(Boolean).map(esc).join(', ') || 'les admins seulement'}</div>` : ''}</section>`; }).join('')
+        : '<div class="empty">Aucune page supplémentaire. La page principale reste à l’adresse /status.</div>'}`;
+    },
+    pageForm() {
+      const pg = this.pg; const tags = (A.tags || []).filter((t) => t.count > 0 || pg.tags.includes(t.name));
+      const list = this.pageProbes(pg); const n = list.length;
+      const allowed = this.ugroups.filter((g) => pg.user_groups.includes(g.id)).map((g) => g.name);
+      const who = (title, text, color, border) => `<div class="card pad stack" style="gap:6px;${border ? `border-color:${border}` : ''}"><div style="font-weight:600;font-size:14px">${title}</div><span class="small" style="color:${color}">${text}</span></div>`;
+      return `<div class="row"><button type="button" class="btn sm ghost" data-pgback>← Pages de statut</button><h2 style="margin:0;font-size:17px">${pg.id ? `Modifier « ${esc(pg.name)} »` : 'Nouvelle page de statut'}</h2></div>
+      <div class="cols"><div class="main">${card('Page', `<div class="f2">
+          <label class="field">Nom de la page<input class="in" data-pg="name" value="${esc(pg.name)}" maxlength="120" placeholder="ex. Interne, Client X" required></label>
+          <label class="field">Adresse<div class="row" style="flex-wrap:nowrap;gap:0;background:var(--bg);border:1px solid var(--line-2);border-radius:10px;padding-left:12px"><span class="mono small dim">/status/</span><input class="in code" data-pg="slug" value="${esc(pg.slug)}" maxlength="60" style="border:0;background:transparent;padding-left:2px" aria-label="Adresse de la page" spellcheck="false"></div></label></div>
+        <div class="field">Sondes affichées : toutes celles qui portent l’une de ces étiquettes
+          <div class="row" style="gap:6px">${tags.map((t) => { const on = pg.tags.includes(t.name); return `<button type="button" class="tagf${on ? ' on' : ''}" data-pgtag="${esc(t.name)}" aria-pressed="${on}"><span class="d" style="background:${esc(A.tagColor(t.name))}"></span>${esc(t.name)}<span class="dim tiny">${t.count}</span></button>`; }).join('') || '<span class="hint">Aucune étiquette : ajoutez-en aux sondes, ou choisissez les sondes une par une.</span>'}</div></div>
+        <div class="stack" style="gap:8px"><button type="button" class="btn sm ghost" data-pgpick style="align-self:flex-start">${pg.pick ? '▾' : '▸'} Ou choisir des sondes une par une${pg.probe_ids.length ? ` (${pg.probe_ids.length})` : ''}</button>
+          ${pg.pick ? `<div class="row" style="gap:6px">${A.probes.filter((p) => !p.parent_id).map((p) => `<button type="button" class="chip ${pg.probe_ids.includes(p.id) ? 'on' : ''}" data-pgprobe="${p.id}" aria-pressed="${pg.probe_ids.includes(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''}</div>
+        <div class="field">Sections de la page<div class="seg" style="align-self:flex-start"><button type="button" data-pggb="groups" class="${pg.group_by !== 'tags' ? 'on' : ''}">Par groupe</button><button type="button" data-pggb="tags" class="${pg.group_by === 'tags' ? 'on' : ''}">Par étiquette</button></div>
+          <span class="hint">${pg.group_by === 'tags' ? 'Une section par étiquette choisie ci-dessus.' : 'Les mêmes groupes que la page principale (Jeux, Bots…).'}</span></div>`)}
+        ${card('Visibilité', `<label class="ck" style="align-items:flex-start"><input type="checkbox" data-pgpriv ${pg.private ? 'checked' : ''}><span><span style="font-weight:600">Page privée</span><span class="hint" style="display:block">Décochée : tout le monde peut voir la page. Cochée : seuls les groupes choisis, après connexion.</span></span></label>
+          ${pg.private ? `<div class="stack" style="gap:8px;padding-left:28px"><span class="k">Groupes autorisés à voir la page</span>
+            ${this.ugroups.map((g) => `<label class="ck"><input type="checkbox" data-pgug="${g.id}" ${pg.user_groups.includes(g.id) ? 'checked' : ''}><span class="grow">${esc(g.name)}</span><span class="small dim">${g.members.length} membre${g.members.length > 1 ? 's' : ''}</span></label>`).join('') || '<p class="hint" style="margin:0">Aucun groupe d’utilisateurs pour l’instant.</p>'}
+            <a class="small" href="#/labels/groups">Gérer les groupes d’accès →</a><span class="hint">Les admins voient toujours toutes les pages.</span></div>`
+          : `<label class="ck" style="align-items:flex-start"><input type="checkbox" data-pghide ${pg.hide_main ? 'checked' : ''}><span><span style="font-weight:600">Ne pas afficher ses sondes sur la page principale</span><span class="hint" style="display:block">Les sondes de cette page n’apparaissent plus sur /status : on ne les voit qu’avec le lien de cette page. Pratique pour une page client, sans compte à créer.</span></span></label>
+            ${pg.hide_main ? '<p class="hint" style="margin:0;padding-left:28px">La page n’est listée nulle part, mais toute personne qui connaît son adresse peut l’ouvrir : préférez une adresse difficile à deviner.</p>' : ''}`}
+          <span class="hint">Les sondes d’une page privée sont toujours retirées des pages publiques.</span>`)}
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-pgback>Annuler</button><button type="button" class="btn primary" data-pgsave>${pg.id ? 'Enregistrer' : 'Créer la page'}</button></div></div>
+      <div class="aside"><div class="stack" style="gap:10px"><span class="k">Ce que verra quelqu’un qui ouvre /status/${esc(pg.slug || '…')}</span>
+        ${pg.private ? who('Visiteur non connecté', 'Redirigé vers la connexion : « Cette page de statut est privée. »', 'var(--muted)') + who('Connecté, hors des groupes choisis', 'Accès refusé', 'var(--down)') + who(`Membre de : ${esc(allowed.join(', ') || 'aucun groupe')}`, `Voit la page et ses ${n} sonde(s)`, 'var(--ok)', 'var(--ok-dim)')
+          : who('Tout le monde', `Page publique, sans connexion, avec ses ${n} sonde(s)`, 'var(--ok)') + (pg.hide_main && !pg.private ? who('Page principale /status', 'N’affiche plus ces sondes (les admins les voient, marquées « Masqué au public »)', 'var(--muted)') : '')}
+        ${n ? `<div class="card pad stack" style="gap:6px"><span class="k">Sondes sur la page</span>${list.slice(0, 12).map((p) => `<div class="row small ${PHX.st(p.active ? p.status : 'paused')}" style="flex-wrap:nowrap"><span class="st-dot"></span><span class="grow">${esc(p.name)}</span></div>`).join('')}${n > 12 ? `<span class="small dim">… et ${n - 12} autre(s)</span>` : ''}</div>` : ''}
+        ${!pg.private ? '<p class="hint" style="margin:0">Sur une page publique, seules les sondes affichées sur la page de statut (hors groupes privés et étiquettes masquées) apparaissent.</p>' : ''}</div></div></div>`;
+    },
+    slug: (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60),
+    // Fields of the Étiquettes and Pages tabs. Returns true when handled.
+    extraField(e) {
+      const t = e.target; const d = t.dataset;
+      if (d.pg) {
+        const pg = this.pg; pg[d.pg] = t.value;
+        if (d.pg === 'slug') pg.slugTouched = true;
+        if (d.pg === 'name' && !pg.slugTouched) { pg.slug = this.slug(t.value); const sl = document.querySelector('[data-pg="slug"]'); if (sl) sl.value = pg.slug; }
+        return true;
+      }
+      const mine = d.tname !== undefined || d.thex !== undefined || d.tpick !== undefined || d.thid !== undefined || d.pgpriv !== undefined || d.pghide !== undefined || d.pgug !== undefined || d.pgpub !== undefined;
+      if (e.type !== 'change') return mine;
+      if (d.tname !== undefined) { const v = t.value.trim(); if (v && v !== d.tname) this.saveTag(d.tname, { rename: v }); else t.value = d.tname; return true; }
+      if (d.tpick !== undefined) { this.saveTag(d.tpick, { color: t.value.toUpperCase() }); return true; }
+      if (d.thex !== undefined) { let v = t.value.trim(); if (v && v[0] !== '#') v = `#${v}`; if (v && !/^#[0-9a-f]{6}$/i.test(v)) { toast('Format : #RRGGBB', 'err'); return true; } this.saveTag(d.thex, { color: v || null }); return true; }
+      if (d.thid !== undefined) { this.saveTag(d.thid, { hidden: t.checked }); return true; }
+      if (d.pgpriv !== undefined) { this.pg.private = t.checked; this.draw(); return true; }
+      if (d.pghide !== undefined) { this.pg.hide_main = t.checked; this.draw(); return true; }
+      if (d.pgpub !== undefined) {
+        const pg = this.pages.find((x) => x.id === +d.pgpub);
+        api('PUT', `/api/status-pages/${pg.id}`, { private: t.checked }).then(async () => {
+          this.pages = await api('GET', '/api/status-pages');
+          toast(t.checked ? `Page privée : ${pg.user_groups.length ? 'seuls ses groupes d’accès la voient' : 'aucun groupe choisi, seuls les admins la voient'}` : 'Page publique : tout le monde peut la voir', 'ok'); this.draw();
+        }).catch((x) => { toast(x.message, 'err'); this.draw(); });
+        return true;
+      }
+      if (d.pgug !== undefined) { const id = +d.pgug; const l = this.pg.user_groups; this.pg.user_groups = t.checked ? [...new Set([...l, id])] : l.filter((x) => x !== id); this.draw(); return true; }
+      return false;
+    },
+    async extraClick(b) {
+      const d = b.dataset;
+      if (d.tcolor !== undefined) { await this.saveTag(d.tcolor, { color: d.hex || null }); return true; }
+      if (d.tdel !== undefined) {
+        const t = (A.tags || []).find((x) => x.name === d.tdel);
+        if (await A.confirm(`Supprimer l’étiquette « ${d.tdel} » ?${t && t.count ? ` Elle sera retirée de ${t.count} sonde(s) ; les sondes ne sont pas supprimées.` : ''}`)) { await api('DELETE', `/api/tags/${encodeURIComponent(d.tdel)}`); await A.refreshCommon(); toast('Étiquette supprimée', 'ok'); this.draw(); }
+        return true;
+      }
+      if (d.pgnew !== undefined) { this.pg = { name: '', slug: '', tags: [], probe_ids: [], private: false, hide_main: false, user_groups: [], group_by: 'groups', pick: false }; this.draw(); const i = document.querySelector('[data-pg="name"]'); if (i) i.focus(); return true; }
+      if (d.pgedit !== undefined) { const pg = this.pages.find((x) => x.id === +d.pgedit); this.pg = { ...JSON.parse(JSON.stringify(pg)), slugTouched: true, pick: pg.probe_ids.length > 0 }; this.draw(); return true; }
+      if (d.pgback !== undefined) { this.pg = null; this.draw(); return true; }
+      if (d.pgtag !== undefined) { const l = this.pg.tags; this.pg.tags = l.includes(d.pgtag) ? l.filter((x) => x !== d.pgtag) : [...l, d.pgtag]; this.draw(); return true; }
+      if (d.pgprobe !== undefined) { const id = +d.pgprobe; const l = this.pg.probe_ids; this.pg.probe_ids = l.includes(id) ? l.filter((x) => x !== id) : [...l, id]; this.draw(); return true; }
+      if (d.pgpick !== undefined) { this.pg.pick = !this.pg.pick; this.draw(); return true; }
+      if (d.pggb !== undefined) { this.pg.group_by = d.pggb; this.draw(); return true; }
+      if (d.pgsave !== undefined) {
+        const pg = this.pg;
+        if (!pg.name.trim()) { toast('Nom de la page requis', 'err'); document.querySelector('[data-pg="name"]').focus(); return true; }
+        if (!pg.tags.length && !pg.probe_ids.length) { toast('Choisissez au moins une étiquette ou une sonde', 'err'); return true; }
+        const body = { name: pg.name.trim(), slug: pg.slug || this.slug(pg.name), tags: pg.tags, probe_ids: pg.probe_ids, private: pg.private, hide_main: !!pg.hide_main, user_groups: pg.user_groups, group_by: pg.group_by };
+        const out = pg.id ? await api('PUT', `/api/status-pages/${pg.id}`, body) : await api('POST', '/api/status-pages', body);
+        toast(pg.id ? 'Page enregistrée' : `Page créée : /status/${out.slug}`, 'ok');
+        this.pg = null; this.pages = await api('GET', '/api/status-pages'); this.draw(); return true;
+      }
+      if (d.pgdel !== undefined) {
+        const pg = this.pages.find((x) => x.id === +d.pgdel);
+        if (await A.confirm(`Supprimer la page « ${pg.name} » (/status/${pg.slug}) ? Les sondes ne sont pas supprimées.`)) { await api('DELETE', `/api/status-pages/${pg.id}`); this.pages = await api('GET', '/api/status-pages'); toast('Page supprimée', 'ok'); this.draw(); }
+        return true;
+      }
+      return false;
+    },
+    // ---------- Groupes d’accès ----------
+    groupsBody() {
+      const m = can('users.manage');
+      const usedBy = (g) => this.pages.filter((pg) => pg.private && pg.user_groups.includes(g.id));
+      const uname = (id) => (this.users.find((x) => x.id === id) || {}).username;
+      return `<p class="hint" style="margin:0">Un groupe d’accès réunit des comptes du panel. Cochez-le sur une page de statut privée : seuls ses membres (et les admins) peuvent l’ouvrir, après connexion. Ce ne sont pas les groupes de sondes.</p>
+        ${this.ugroups.length ? this.ugroups.map((g) => { const pages = usedBy(g); return `<section class="card pad stack" style="gap:12px">
+          <div class="row" style="gap:10px">${m ? `<input class="in" style="flex:0 1 260px;font-weight:600" value="${esc(g.name)}" data-ugname="${g.id}" maxlength="120" aria-label="Nom du groupe">` : `<span style="font-weight:600;font-size:15px">${esc(g.name)}</span>`}
+            <span class="small dim">${g.members.length} membre${g.members.length > 1 ? 's' : ''}</span><span class="grow"></span>
+            ${m ? `<button type="button" class="btn sm ghost" data-ugdel="${g.id}" style="color:var(--down)" aria-label="Supprimer le groupe ${esc(g.name)}">Supprimer</button>` : ''}</div>
+          <div class="stack" style="gap:6px"><span class="k">Membres</span>
+            ${m ? `<div class="row" style="gap:6px">${this.users.filter((u) => u.role === 'user').map((u) => { const on = g.members.includes(u.id); return `<button type="button" class="chip ${on ? 'on' : ''}" data-ugm="${g.id}" data-uid="${u.id}" aria-pressed="${on}">${esc(u.username)}</button>`; }).join('') || '<span class="hint">Aucun compte « Utilisateur » : créez-en dans Utilisateurs.</span>'}</div>
+              <span class="hint">Cliquez sur un compte pour l’ajouter ou le retirer. Les admins voient déjà toutes les pages.</span>`
+              : `<span class="small muted">${g.members.map(uname).filter(Boolean).map(esc).join(', ') || `${g.members.length} membre(s)`}</span>`}</div>
+          ${can('status.edit') ? `<div class="row small" style="gap:6px"><span class="k">Pages ouvertes</span>${pages.map((pg) => `<a class="mono" href="/status/${esc(pg.slug)}" target="_blank" rel="noopener">/status/${esc(pg.slug)}</a>`).join(' ') || '<span class="dim">aucune pour l’instant</span>'}</div>` : ''}</section>`; }).join('')
+        : '<div class="empty">Aucun groupe d’accès pour l’instant.</div>'}
+        ${m ? '<div class="row" style="flex-wrap:nowrap"><input class="in" id="ugnew" placeholder="ex. Client X, Équipe dev, Support" aria-label="Nouveau groupe d’accès" maxlength="120"><button type="button" class="btn primary" data-ugadd>+ Créer le groupe</button></div>' : ''}`;
+    },
+    async groupField(e) {
+      const i = e.target.closest('[data-ugname]'); if (!i || e.type !== 'change') return;
+      const v = i.value.trim(); if (!v) return this.draw();
+      try { await api('PUT', `/api/user-groups/${i.dataset.ugname}`, { name: v }); this.ugroups = await api('GET', '/api/user-groups'); toast('Groupe renommé', 'ok'); this.draw(); } catch (x) { toast(x.message, 'err'); }
+    },
+    async groupClick(b) {
+      const d = b.dataset;
+      if (d.ugm) {
+        const g = this.ugroups.find((x) => x.id === +d.ugm); const uid = +d.uid;
+        await api('PUT', `/api/user-groups/${g.id}`, { members: g.members.includes(uid) ? g.members.filter((x) => x !== uid) : [...g.members, uid] });
+        this.ugroups = await api('GET', '/api/user-groups'); return this.draw();
+      }
+      if (d.ugadd !== undefined) {
+        const inp = document.getElementById('ugnew'); const n = inp.value.trim(); if (!n) return inp.focus();
+        await api('POST', '/api/user-groups', { name: n }); this.ugroups = await api('GET', '/api/user-groups'); toast(`Groupe « ${n} » créé`, 'ok'); return this.draw();
+      }
+      if (d.ugdel) {
+        const g = this.ugroups.find((x) => x.id === +d.ugdel);
+        if (!(await A.confirm(`Supprimer le groupe « ${g.name} » ? Ses membres perdront l’accès aux pages privées qui l’utilisent.`))) return;
+        await api('DELETE', `/api/user-groups/${g.id}`);
+        [this.ugroups, this.pages] = await Promise.all([api('GET', '/api/user-groups'), can('status.edit') ? api('GET', '/api/status-pages') : []]);
+        toast('Groupe supprimé', 'ok'); return this.draw();
+      }
     },
   };
 

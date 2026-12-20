@@ -94,6 +94,13 @@ function schema() {
       username ${t.str(80)}, avatar_url ${t.text}, events ${t.text}, fields ${t.text}, link_url ${t.text}, min_delay_s ${t.int} NOT NULL DEFAULT 60,
       group_threshold ${t.int} NOT NULL DEFAULT 5, is_default ${t.int} NOT NULL DEFAULT 1, active ${t.int} NOT NULL DEFAULT 1, created_at ${t.big}`, []],
     ['events_log', `id ${t.id}, ts ${t.big} NOT NULL, level ${t.str(10)}, probe_id ${t.int}, message ${t.text}`, [['ts']]],
+    // Extra status pages (/status/<slug>): their probes come from tags and/or a hand-picked list.
+    // private = 1: only admins and members of the listed user groups can open them, after logging in.
+    // hide_main = 1 (public pages): open to anyone with the link, but its probes leave the main page.
+    ['status_pages', `id ${t.id}, name ${t.str(120)} NOT NULL, slug ${t.str(120)} NOT NULL, tags ${t.text}, probe_ids ${t.text},
+      private ${t.int} NOT NULL DEFAULT 0, hide_main ${t.int} NOT NULL DEFAULT 0, user_groups ${t.text}, group_by ${t.str(10)} NOT NULL DEFAULT 'groups', sort ${t.int} NOT NULL DEFAULT 0, created_at ${t.big}`, [['slug']]],
+    // User groups (teams): used to open private status pages. members = JSON list of user ids.
+    ['user_groups', `id ${t.id}, name ${t.str(120)} NOT NULL, description ${t.str(190)}, members ${t.text}, created_at ${t.big}`, []],
   ];
 }
 
@@ -107,7 +114,7 @@ async function migrate() {
     if (!mysql) for (const ix of indexes) await impl.run(`CREATE INDEX IF NOT EXISTS ix_${name}_${ix.join('_')} ON ${name} (${ix.join(', ')})`);
   }
   // Columns added after the first release: added in place on existing databases.
-  const added = [['status_groups', 'public', `${T().int} NOT NULL DEFAULT 1`], ['hosts', 'stop_timeout_s', `${T().int} NOT NULL DEFAULT 45`]];
+  const added = [['status_groups', 'public', `${T().int} NOT NULL DEFAULT 1`], ['hosts', 'stop_timeout_s', `${T().int} NOT NULL DEFAULT 45`], ['status_pages', 'hide_main', `${T().int} NOT NULL DEFAULT 0`]];
   for (const [table, col, def] of added) {
     const cols = mysql
       ? (await impl.all('SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])).map((r) => r.name)

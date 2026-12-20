@@ -73,7 +73,7 @@ const mention = (r) => (r === 'everyone' ? '@everyone' : r === 'here' ? '@here' 
 //   facts  : up to 3 key facts (inline fields); empty values are dropped
 function discordPayload(hook, d, extraRoles = []) {
   const ev = hook.events[d.event] || { roles: [] };
-  const roles = [...new Set([...(ev.roles || []).map((r) => (typeof r === 'object' ? r.id : r)), ...extraRoles.map((r) => (typeof r === 'object' ? r.id : r))])].filter(Boolean);
+  const roles = d.noRoles ? [] : [...new Set([...(ev.roles || []).map((r) => (typeof r === 'object' ? r.id : r)), ...extraRoles.map((r) => (typeof r === 'object' ? r.id : r))])].filter(Boolean);
   const site = settings.get('site_name');
   const meta = d.recap ? RECAP : EVENTS[d.event] || RECAP;
   const icon = d.recap ? 'recap' : EVENTS[d.event] ? d.event : 'recap';
@@ -126,7 +126,7 @@ async function flush(hookId) {
   if (!hook) return;
   const h = hookRow(hook);
   if (h.kind !== 'discord') return postWithRetry(h.url, { event: 'summary', items: items.map(genericPayload) });
-  const roles = [...new Set(items.flatMap((i) => (h.events[i.event] || {}).roles || []).map((r) => (typeof r === 'object' ? r.id : r)))];
+  const roles = [...new Set(items.filter((i) => !i.noRoles).flatMap((i) => (h.events[i.event] || {}).roles || []).map((r) => (typeof r === 'object' ? r.id : r)))];
   const name = (i) => (i.probe ? i.probe.name : i.title);
   const lines = items.slice(0, 15).map((i) => `${(EVENTS[i.event] || {}).dot || '⚪'} **${name(i)}** · ${T(i.short || '') || (EVENTS[i.event] ? T(EVENTS[i.event].label).toLowerCase() : i.event)}`);
   if (items.length > 15) lines.push(`… et ${items.length - 15} autre(s)`);
@@ -158,6 +158,10 @@ async function sendTo(hook, d) {
 // Sends an event to every active webhook concerned (probe-specific list, or default webhooks).
 async function notify(d) {
   try {
+    // Muted probe: no alert at all, or alerts without role pings, as chosen in its settings.
+    const muted = d.probe ? require('./mute').active(d.probe) : null;
+    if (muted && muted.alerts) return;
+    if (muted && muted.roles) d = { ...d, noRoles: true };
     const hooks = await db.all('SELECT * FROM webhooks WHERE active = 1');
     const sel = d.probe && d.probe.notifications && Array.isArray(d.probe.notifications.webhooks) ? d.probe.notifications.webhooks : null;
     for (const h of hooks) {

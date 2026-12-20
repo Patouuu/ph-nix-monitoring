@@ -18,6 +18,8 @@ const DEFAULTS = {
   default_period: '30j',
   refresh_s: 300, // full refresh of the public page (live WebSocket updates come on top)
   show_refresh: true,
+  // Tags: { "<name>": { color: "#RRGGBB", hidden: bool } }. hidden = probes with this tag never show on public pages.
+  tag_meta: {},
   // Monitoring / anti-spam
   min_interval_s: 20,
   max_concurrent_per_host: 2,

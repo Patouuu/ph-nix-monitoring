@@ -95,7 +95,8 @@ async function onTransition(probe, prev, next, res, prevSince) {
     const existing = await openFor(probe.id);
     const event = next === 'down' ? 'down' : 'degraded';
     let inc = existing;
-    if (!existing && probe.incident_open === 'auto') {
+    const muted = require('./mute').active(probe);
+    if (!existing && probe.incident_open === 'auto' && !(muted && muted.incidents)) {
       inc = await open(probe, {
         kind: next, title: next === 'down' ? `${probe.name} hors ligne` : `Latence élevée sur ${probe.name}`,
         message: tpl(next === 'down' ? s.tpl_open : s.tpl_degraded, vars),

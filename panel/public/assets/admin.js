@@ -32,6 +32,7 @@
       ['#/incidents', 'Incidents & maintenances', open.incidents ? `<span class="cnt" style="background:rgba(245,184,65,.15);color:var(--warn)">${open.incidents}</span>` : '', 'probes.view'],
       ['#/webhooks', 'Webhooks', '', 'webhooks.manage'],
       ['#/users', 'Utilisateurs', '', 'users.manage'],
+      ['#/labels', 'Étiquettes & pages', '', () => can('probes.view') || can('status.edit') || can('users.manage')],
       ['#/settings', 'Paramètres', '', null],
     ];
     document.getElementById('nav').innerHTML = items.filter((i) => !i[3] || (typeof i[3] === 'function' ? i[3]() : can(i[3]))).map(([h, n, extra]) => {
@@ -67,6 +68,7 @@
 
   A.refreshCommon = async () => {
     const tasks = [api('GET', '/api/groups').then((g) => { A.groups = g; }), api('GET', '/api/agents').then((a) => { A.agents = a; })];
+    if (can('probes.view')) tasks.push(api('GET', '/api/tags').then((t) => { A.tags = t; }));
     if (A.canHosts && A.canHosts()) tasks.push(api('GET', '/api/hosts').then((h) => { A.hosts = h; }));
     if (can('probes.view')) tasks.push(api('GET', '/api/probes').then((p) => { A.probes = p; }), api('GET', '/api/overview').then((o) => { A.counts = { incidents: o.incidents.length }; }));
     await Promise.all(tasks.map((t) => t.catch(() => {})));
@@ -103,6 +105,25 @@
     if (current && current.onWs) current.onWs(m);
   }
 
+  // ---------- tags ----------
+  // Colour chosen in Étiquettes & pages → Étiquettes, else a stable colour from the palette (same name = same colour).
+  A.TAG_PALETTE = [['Orange', '#FF6A3D'], ['Rouge', '#F2555A'], ['Rose', '#F472B6'], ['Violet', '#A78BFA'], ['Bleu', '#5B9DFF'], ['Cyan', '#22D3EE'], ['Vert', '#3DD68C'], ['Jaune', '#F5B841'], ['Marron', '#B08968'], ['Gris', '#A1A1AA']];
+  A.tags = [];
+  A.tagColor = (name) => {
+    const t = (A.tags || []).find((x) => x.name === name);
+    if (t && t.color) return t.color;
+    let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return A.TAG_PALETTE[h % A.TAG_PALETTE.length][1];
+  };
+  A.tagChip = (name, extra = '') => `<span class="tagc"${extra}><span class="d" style="background:${esc(A.tagColor(name))}"></span>${esc(name)}</span>`;
+  // Text colour that stays readable on a solid tag colour.
+  A.onColor = (hex) => { const n = parseInt(String(hex).slice(1), 16); const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l > 0.55 ? '#09090B' : '#FAFAFA'; };
+  // Mute in force on a probe (see src/mute.js), or null.
+  A.muted = (p) => { const m = p && p.notifications && p.notifications.mute; return m && m.on && (!m.until || m.until > Date.now()) ? m : null; };
+  A.muteLabel = (m) => (m.until ? `Muet jusqu’au ${fmt.dayTime(m.until)}` : 'Muet jusqu’à réactivation');
+  A.muteIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>';
+  A.muteBadge = (p) => { const m = A.muted(p); return m ? `<span class="tag" title="${esc(A.muteLabel(m))}${m.reason ? ` · ${esc(m.reason)}` : ''}" style="gap:4px;align-items:center">${A.muteIcon}Muet</span>` : ''; };
+
   // ---------- shared bits ----------
   A.statusPill = (s) => `<span class="pill st-pill ${st(s)}">● ${STATUS[s] || s}</span>`;
   A.modal = (html, onMount) => {
@@ -120,6 +141,33 @@
     A.modal(`<h2 style="margin:0;font-size:17px">Confirmer</h2><p class="muted" style="margin:0">${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="btn" data-close>Annuler</button><button class="btn primary" data-ok>Confirmer</button></div>`,
       (m, close) => { m.querySelector('[data-ok]').onclick = () => { close(); res(true); }; m.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => res(false))); });
   });
+  // Small dialogs of the bulk actions. Each resolves with the answer, or null if cancelled.
+  const ask = (html, read) => new Promise((res) => {
+    let done = false; const finish = (v) => { if (!done) { done = true; res(v); } };
+    A.modal(`${html}<div class="row" style="justify-content:flex-end"><button class="btn" data-close>Annuler</button><button class="btn primary" data-go>Valider</button></div>`, (m, close) => {
+      const go = () => { const v = read(m); if (v === undefined) return; close(); finish(v); };
+      m.querySelector('[data-go]').onclick = go;
+      m.addEventListener('click', (e) => { const c = e.target.closest('[data-pick]'); if (c) { const i = m.querySelector('[name=tag]'); i.value = c.dataset.pick; i.focus(); } });
+      m.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); go(); } });
+      m.closest('.modal-bg').addEventListener('click', (e) => { if (e.target.classList.contains('modal-bg') || e.target.closest('[data-close]')) finish(null); });
+    });
+  });
+  A.askTag = (title, names, allowNew) => ask(`<h2 style="margin:0;font-size:17px">${esc(title)}</h2>
+    <label class="field">Étiquette<input class="in" name="tag" maxlength="30" list="tagdl" placeholder="${allowNew ? 'ex. prod, client-x, interne' : 'Choisir ci-dessous'}" autocomplete="off"></label>
+    <datalist id="tagdl">${names.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+    ${names.length ? `<div class="row" style="gap:6px">${names.map((t) => `<button type="button" class="tagf" data-pick="${esc(t)}"><span class="d" style="background:${esc(A.tagColor(t))}"></span>${esc(t)}</button>`).join('')}</div>` : ''}`,
+  (m) => { const v = m.querySelector('[name=tag]').value.trim(); if (!v) { m.querySelector('[name=tag]').focus(); return undefined; } if (!allowNew && !names.includes(v)) { toast('Choisissez une étiquette de la liste', 'err'); return undefined; } return v; });
+  A.MUTE_DURS = [['1h', '1 heure'], ['24h', '24 heures'], ['7j', '7 jours'], ['inf', 'Jusqu’à réactivation']];
+  A.askMute = (n) => ask(`<h2 style="margin:0;font-size:17px">Rendre ${n} sonde(s) muette(s)</h2>
+    <p class="hint" style="margin:0">Elles continuent de tester et d’enregistrer, mais n’envoient plus aucune alerte.</p>
+    <label class="field">Durée<select class="in" name="dur">${A.MUTE_DURS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="field">Raison (facultatif, visible dans le panel)<input class="in" name="reason" maxlength="200" placeholder="ex. Migration du serveur en cours"></label>`,
+  (m) => ({ dur: m.querySelector('[name=dur]').value, reason: m.querySelector('[name=reason]').value.trim() }));
+  A.askMaint = (n) => ask(`<h2 style="margin:0;font-size:17px">Maintenance immédiate · ${n} sonde(s)</h2>
+    <p class="hint" style="margin:0">Démarre tout de suite, sans annonce. Aucun incident n’est ouvert pendant la fenêtre.</p>
+    <label class="field">Titre<input class="in" name="title" maxlength="255" value="Maintenance"></label>
+    <label class="field">Durée<select class="in" name="minutes">${[[30, '30 minutes'], [60, '1 heure'], [120, '2 heures'], [240, '4 heures'], [1440, '24 heures']].map(([k, l]) => `<option value="${k}"${k === 60 ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`,
+  (m) => ({ title: m.querySelector('[name=title]').value.trim() || 'Maintenance', minutes: +m.querySelector('[name=minutes]').value }));
   // Create (no arg) or edit a group. Resolves with the group, or null if cancelled.
   A.groupModal = (g) => new Promise((res) => {
     let done = false; const finish = (v) => { if (!done) { done = true; res(v); } };
@@ -178,19 +226,25 @@
 
   // ======================= Probes list =======================
   A.views.probes = {
-    f: 'all', q: '',
+    f: 'all', q: '', tf: [], sel: new Set(),
     async render() {
       A.probes = await api('GET', '/api/probes');
       nav('probes'); this.draw();
     },
     closed: new Set(),
     draw() {
-      const F = [['all', `Toutes · ${A.probes.length}`], ...A.groups.map((g) => [`g${g.id}`, g.name]), ['none', 'Sans groupe'], ['bad', 'En panne'], ['paused', 'En pause']];
+      const F = [['all', `Toutes · ${A.probes.length}`], ...A.groups.map((g) => [`g${g.id}`, g.name]), ['none', 'Sans groupe'], ['bad', 'En panne'], ['paused', 'En pause'], ...(A.probes.some((p) => A.muted(p)) ? [['muted', 'Muettes']] : [])];
       const q = this.q.toLowerCase();
       const known = (p) => A.groups.some((x) => x.id === p.group_id);
-      const rows = A.probes.filter((p) => (this.f === 'all' || (this.f === 'bad' ? ['down', 'degraded'].includes(p.status) : this.f === 'paused' ? !p.active : this.f === 'none' ? !known(p) : `g${p.group_id}` === this.f))
+      // Tags: every tag clicked must be on the probe (prod + client-x = probes that have both).
+      const tagsUsed = (A.tags || []).filter((t) => t.count > 0);
+      this.tf = this.tf.filter((t) => tagsUsed.some((x) => x.name === t));
+      const rows = A.probes.filter((p) => (this.f === 'all' || (this.f === 'bad' ? ['down', 'degraded'].includes(p.status) : this.f === 'paused' ? !p.active : this.f === 'none' ? !known(p) : this.f === 'muted' ? !!A.muted(p) : `g${p.group_id}` === this.f))
+        && this.tf.every((t) => (p.tags || []).includes(t))
         && (!q || `${p.name} ${A.target(p)} ${(p.tags || []).join(' ')} ${p.type}`.toLowerCase().includes(q)));
-      const showEmpty = this.f === 'all' && !q;
+      const showEmpty = this.f === 'all' && !q && !this.tf.length;
+      const ids = new Set(A.probes.map((p) => p.id));
+      [...this.sel].forEach((id) => { if (!ids.has(id)) this.sel.delete(id); });
       const groups = [...A.groups.map((g, i) => ({ ...g, idx: i })), { id: null, name: A.groups.length ? 'Sans groupe' : 'Sondes' }]
         .map((g) => ({ ...g, items: rows.filter((p) => (g.id === null ? !known(p) : p.group_id === g.id)) }))
         .filter((g) => g.items.length || (showEmpty && g.id !== null) || (this.f === `g${g.id}`));
@@ -203,6 +257,10 @@
           <div class="row">${mg ? '<button class="btn" data-gnew>+ Nouveau groupe</button>' : ''}${m ? '<a class="btn primary" href="#/probes/new">+ Nouvelle sonde</a>' : ''}</div></div>
         <div class="row"><input class="in" style="flex:1 1 260px;max-width:420px" placeholder="Rechercher par nom, hôte, étiquette…" aria-label="Rechercher une sonde" value="${esc(this.q)}" id="pq">
           ${F.map(([k, n]) => `<button class="btn sm ${this.f === k ? '' : 'ghost'}" data-f="${k}" aria-pressed="${this.f === k}">${esc(n)}</button>`).join('')}</div>
+        ${tagsUsed.length ? `<div class="row" style="gap:6px"><span class="k" style="margin-right:2px">Étiquettes</span>${tagsUsed.map((t) => { const on = this.tf.includes(t.name); return `<button class="tagf${on ? ' on' : ''}" data-tf="${esc(t.name)}" aria-pressed="${on}"><span class="d" style="background:${esc(A.tagColor(t.name))}"></span>${esc(t.name)}<span class="dim tiny">${t.count}</span></button>`; }).join('')}
+          ${this.tf.length ? '<button class="btn sm ghost" data-tfclear>Effacer le filtre</button>' : ''}${can('probes.manage') ? '<a class="small" href="#/labels/tags" style="margin-left:4px">Couleurs…</a>' : ''}</div>` : ''}
+        ${this.tf.length ? (() => { const ups = rows.map((p) => p.uptime_24h).filter((x) => x != null); const n = (s1) => rows.filter((p) => p.active && p.status === s1).length; return `<section class="grid" style="--min:150px">${[['Sondes affichées', rows.length, ''], ['En ligne', n('up'), 'var(--ok)'], ['Hors ligne', n('down'), 'var(--down)'], ['Uptime moyen 24 h', fmt.pct(ups.length ? ups.reduce((a, b) => a + b, 0) / ups.length : null), '']].map(([k, v, col]) => `<div class="card kpi" style="padding:12px 16px"><div class="k">${k}</div><div class="v" style="font-size:20px${col ? `;color:${col}` : ''}">${v}</div></div>`).join('')}</section>`; })() : ''}
+        ${m && this.sel.size ? this.bulkBar() : ''}
         ${groups.length ? groups.map((g) => { const open = !this.closed.has(String(g.id)); const real = g.id !== null; return `<section class="card" style="overflow:hidden">
           <div class="row" style="padding:10px 12px 10px 8px;${open ? 'border-bottom:1px solid var(--line)' : ''}">
             <button class="btn ghost sm" data-gtoggle="${g.id}" aria-expanded="${open}" aria-label="${open ? 'Replier' : 'Déplier'} ${esc(g.name)}" style="padding:4px 8px">${open ? '▾' : '▸'}</button>
@@ -213,8 +271,8 @@
               <button class="btn sm ghost" data-gmove="${g.idx}:-1" ${g.idx === 0 ? 'disabled' : ''} aria-label="Monter ${esc(g.name)}">↑</button><button class="btn sm ghost" data-gmove="${g.idx}:1" ${g.idx === A.groups.length - 1 ? 'disabled' : ''} aria-label="Descendre ${esc(g.name)}">↓</button>
               <button class="btn sm ghost" data-gdel="${g.id}" aria-label="Supprimer ${esc(g.name)}" style="color:var(--down)">Supprimer</button>` : ''}
             ${m ? `<a class="btn sm" href="#/probes/new${real ? `?group=${g.id}` : ''}">+ Ajouter une sonde</a>` : ''}</div>
-          ${open ? (g.items.length ? `<div class="tw"><table class="t" style="min-width:980px"><thead><tr><th scope="col" style="width:21%">Sonde</th><th scope="col" style="width:13%">Type</th><th scope="col" style="width:15%">Cible</th><th scope="col" style="width:7%">Intervalle</th><th scope="col" style="width:7%">Latence</th><th scope="col" style="width:7%">24 h</th><th scope="col" style="width:30%">Actions</th></tr></thead><tbody>
-          ${g.items.map((p) => { const s = p.active ? p.status : 'paused'; return `<tr style="${p.active ? '' : 'opacity:.6'}"><th scope="row"><div class="row ${st(s)}" style="flex-wrap:nowrap"><span class="st-dot"></span><div><a href="#/probes/${p.id}">${esc(p.name)}</a><div class="small st-text">${STATUS[s] || s}${p.connected ? ' · connecté' : ''}</div></div></div></th>
+          ${open ? (g.items.length ? `<div class="tw"><table class="t" style="min-width:1010px"><thead><tr>${m ? `<th scope="col" style="width:3%"><input type="checkbox" class="cb" data-selall="${g.id}" ${g.items.every((p) => this.sel.has(p.id)) ? 'checked' : ''} aria-label="Tout sélectionner dans ${esc(g.name)}"></th>` : ''}<th scope="col" style="width:22%">Sonde</th><th scope="col" style="width:13%">Type</th><th scope="col" style="width:14%">Cible</th><th scope="col" style="width:7%">Intervalle</th><th scope="col" style="width:7%">Latence</th><th scope="col" style="width:7%">24 h</th><th scope="col" style="width:${m ? 27 : 30}%">Actions</th></tr></thead><tbody>
+          ${g.items.map((p) => { const s = p.active ? p.status : 'paused'; return `<tr style="${p.active ? '' : 'opacity:.6'}${this.sel.has(p.id) ? ';background:rgba(255,106,61,.05)' : ''}">${m ? `<td><input type="checkbox" class="cb" data-sel="${p.id}" ${this.sel.has(p.id) ? 'checked' : ''} aria-label="Sélectionner ${esc(p.name)}"></td>` : ''}<th scope="row"><div class="row ${st(s)}" style="flex-wrap:nowrap"><span class="st-dot"></span><div><a href="#/probes/${p.id}">${esc(p.name)}</a><div class="small st-text">${STATUS[s] || s}${p.connected ? ' · connecté' : ''}</div>${(p.tags || []).length || A.muted(p) ? `<div class="row" style="gap:4px;margin-top:5px">${A.muteBadge(p)}${(p.tags || []).map((t) => A.tagChip(t)).join('')}</div>` : ''}</div></div></th>
             <td class="muted">${esc(A.typeLabel(p.type))}</td><td class="mono small muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(A.target(p))}</td><td class="mono" style="white-space:nowrap">${A.interval(p)}</td><td class="mono" style="white-space:nowrap">${fmt.ms(p.last_latency)}</td><td class="mono" style="white-space:nowrap">${fmt.pct(p.uptime_24h, 1)}</td>
             <td><div class="row" style="gap:6px;flex-wrap:nowrap">${m ? `<a class="btn sm" href="#/probes/${p.id}/edit">Modifier</a><button class="btn sm" data-pause="${p.id}">${p.active ? 'Pause' : 'Reprendre'}</button><button class="btn sm" data-dup="${p.id}" aria-label="Dupliquer ${esc(p.name)}">Dupliquer</button>${moveSel(p)}` : `<a class="btn sm" href="#/probes/${p.id}">Ouvrir</a>`}</div></td></tr>`; }).join('')}
           </tbody></table></div>` : `<div class="small dim" style="padding:16px 20px">Aucune sonde dans ce groupe. ${m ? `<a href="#/probes/new?group=${g.id}">Créer une sonde</a> ou déplacez-en une avec le menu « Groupe » d'une ligne.` : ''}</div>`) : ''}
@@ -222,6 +280,8 @@
       const pq = document.getElementById('pq');
       pq.oninput = () => { this.q = pq.value; const pos = pq.selectionStart; this.draw(); const n = document.getElementById('pq'); n.focus(); n.setSelectionRange(pos, pos); };
       $view().onchange = async (e) => {
+        if (e.target.dataset.sel) { const id = +e.target.dataset.sel; if (e.target.checked) this.sel.add(id); else this.sel.delete(id); return this.draw(); }
+        if (e.target.dataset.selall !== undefined) { const gid = e.target.dataset.selall; const g = groups.find((x) => String(x.id) === gid); (g ? g.items : []).forEach((p) => (e.target.checked ? this.sel.add(p.id) : this.sel.delete(p.id))); return this.draw(); }
         const sel = e.target.closest('[data-move]'); if (!sel) return;
         const p = A.probes.find((x) => x.id === +sel.dataset.move);
         try { await api('PUT', `/api/probes/${p.id}`, { ...p, group_id: sel.value ? +sel.value : null }); p.group_id = sel.value ? +sel.value : null; toast('Sonde déplacée', 'ok'); this.draw(); } catch (x) { toast(x.message, 'err'); }
@@ -230,6 +290,9 @@
         const b = e.target.closest('button'); if (!b) return;
         try {
           if (b.dataset.f) { this.f = b.dataset.f; this.draw(); }
+          if (b.dataset.tf !== undefined) { const t = b.dataset.tf; this.tf = this.tf.includes(t) ? this.tf.filter((x) => x !== t) : [...this.tf, t]; return this.draw(); }
+          if (b.dataset.tfclear !== undefined) { this.tf = []; return this.draw(); }
+          if (b.dataset.bulk) return this.bulk(b.dataset.bulk);
           if (b.dataset.gtoggle !== undefined) { const k = b.dataset.gtoggle === 'null' ? 'null' : b.dataset.gtoggle; this.closed.has(k) ? this.closed.delete(k) : this.closed.add(k); this.draw(); }
           if (b.dataset.gnew !== undefined) { const g = await A.groupModal(); if (g) { toast(`Groupe « ${g.name} » créé`, 'ok'); this.draw(); } }
           if (b.dataset.gren) { const g = await A.groupModal(A.groups.find((x) => x.id === +b.dataset.gren)); if (g) { toast('Groupe modifié', 'ok'); this.draw(); } }
@@ -244,6 +307,37 @@
           if (b.dataset.dup) { const r = await api('POST', `/api/probes/${b.dataset.dup}/duplicate`); toast('Sonde dupliquée', 'ok'); A.go(`#/probes/${r.id}/edit`); }
         } catch (x) { toast(x.message, 'err'); }
       };
+    },
+    bulkBar() {
+      const n = this.sel.size;
+      const B = (k, label, style = '') => `<button class="btn sm" data-bulk="${k}"${style ? ` style="${style}"` : ''}>${label}</button>`;
+      return `<div class="card row" style="padding:10px 14px;gap:8px;border-color:var(--accent);background:rgba(255,106,61,.05);position:sticky;top:8px;z-index:5">
+        <span style="font-weight:600;font-size:14px">${n} sélectionnée${n > 1 ? 's' : ''}</span><button class="btn sm ghost" data-bulk="none">Désélectionner</button><span class="grow"></span>
+        ${B('tag_add', '+ Étiquette')}${B('tag_remove', '− Étiquette')}${B('pause', 'Pause')}${B('resume', 'Reprendre')}${B('mute', `${A.muteIcon} Rendre muettes`, 'gap:6px')}${B('unmute', 'Réactiver le son')}
+        ${can('maintenance.manage') ? B('maintenance', 'Maintenance…', 'color:var(--maint-2)') : ''}${B('delete', 'Supprimer', 'color:var(--down)')}</div>`;
+    },
+    async bulk(action) {
+      if (action === 'none') { this.sel.clear(); return this.draw(); }
+      const ids = [...this.sel]; const n = ids.length;
+      const body = { ids, action };
+      if (action === 'tag_add' || action === 'tag_remove') {
+        const names = action === 'tag_remove' ? [...new Set(A.probes.filter((p) => this.sel.has(p.id)).flatMap((p) => p.tags || []))] : (A.tags || []).map((t) => t.name);
+        if (action === 'tag_remove' && !names.length) return toast('Les sondes sélectionnées n’ont aucune étiquette', 'err');
+        const tag = await A.askTag(action === 'tag_add' ? `Ajouter une étiquette à ${n} sonde(s)` : `Retirer une étiquette de ${n} sonde(s)`, names, action === 'tag_add');
+        if (!tag) return; body.tag = tag;
+      }
+      if (action === 'mute') { const r = await A.askMute(n); if (!r) return; Object.assign(body, r); }
+      if (action === 'maintenance') {
+        const r = await A.askMaint(n); if (!r) return; Object.assign(body, r);
+      }
+      if (action === 'delete' && !(await A.confirm(`Supprimer ${n} sonde(s) et tout leur historique ?`))) return;
+      try {
+        await api('POST', '/api/probes/bulk', body);
+        const done = { tag_add: 'Étiquette ajoutée', tag_remove: 'Étiquette retirée', pause: 'Sondes en pause', resume: 'Sondes relancées', mute: 'Sondes rendues muettes', unmute: 'Son réactivé', maintenance: 'Maintenance démarrée', delete: 'Sondes supprimées' }[action];
+        toast(`${done} · ${n}`, 'ok');
+        if (action === 'delete') this.sel.clear();
+        await A.refreshCommon(); this.draw();
+      } catch (x) { toast(x.message, 'err'); }
     },
     onWs(m) { if (m.t === 'probe') { clearTimeout(this.t); this.t = setTimeout(() => { if (A.cur !== this) return; if (document.activeElement && document.activeElement.id === 'pq') return; this.draw(); }, 1500); } },
   };
@@ -321,7 +415,8 @@
       const hasAgent = !!p.agent_id || isHost;
       const tabs = [['console', 'Console'], ['incidents', 'Incidents'], ['metrics', 'Métriques'], ['settings', 'Réglages']].filter(([k]) => k !== 'console' || can('console.read'));
       $view().innerHTML = `<a href="#/probes" class="small" style="color:var(--muted);text-decoration:none">← Sondes</a>
-        <header class="page-h"><div style="flex:1 1 360px"><div class="row"><h1>${esc(p.name)}</h1>${A.statusPill(s)}</div>
+        <header class="page-h"><div style="flex:1 1 360px"><div class="row"><h1>${esc(p.name)}</h1>${A.statusPill(s)}${A.muteBadge(p)}${(p.tags || []).map((t) => A.tagChip(t)).join('')}</div>
+          ${A.muted(p) ? `<p class="small" style="margin:4px 0 0;color:var(--muted)">${A.muteIcon} ${esc(A.muteLabel(A.muted(p)))}${A.muted(p).reason ? ` · ${esc(A.muted(p).reason)}` : ''} · les tests continuent, aucune alerte n’est envoyée.</p>` : ''}
           <p class="small dim" style="margin:4px 0 0">${esc(A.typeLabel(p.type))} · ${esc(A.target(p))}${isHost ? ` · contrôlé par ${p.host && p.host.id ? `<a href="#/hosts">${esc(p.host.name)}</a>` : esc((p.host || {}).name || 'hébergeur')}${p.host && p.host.status === 'error' ? ` <span style="color:var(--down)">(${esc(p.host.error || 'erreur')})</span>` : ''}` : hasAgent ? ` · agent ${p.agent_online ? 'en ligne' : 'hors ligne'}` : ''}${['discord', 'node'].includes(p.type) ? (p.connected ? ' · probe.js connecté' : ' · probe.js non connecté') : ''}</p>
           <p class="small muted" style="margin:4px 0 0">${esc(p.last_msg || '')}${p.last_check ? ` · ${fmt.ago(p.last_check)}` : ''}</p></div>
           <div class="row" style="gap:6px">
@@ -586,7 +681,7 @@
   // ======================= Users =======================
   A.views.users = {
     async render() {
-      this.users = await api('GET', '/api/users'); nav('users');
+      [this.users, this.ugroups] = await Promise.all([api('GET', '/api/users'), api('GET', '/api/user-groups').catch(() => [])]); nav('users');
       if (!this.sel || !this.users.find((u) => u.id === this.sel)) this.sel = (this.users.find((u) => !u.protected) || this.users[0]).id;
       this.draw();
     },
@@ -603,11 +698,17 @@
         ${u ? `<section class="aside card pad stack"><div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:15px">${esc(u.username)}</h2><span class="k">${full ? 'Tous les accès' : `${u.permissions.length} / ${Object.keys(A.perms).length}`}</span></div>
           ${!u.protected && A.me.role === 'superadmin' ? `<div><div class="k" style="margin-bottom:6px">Rôle</div><div class="seg full"><button data-role="user" class="${u.role === 'user' ? 'on' : ''}">Utilisateur</button><button data-role="admin" class="${u.role === 'admin' ? 'on' : ''}">Admin</button></div></div>` : ''}
           ${groups.map(([n, ks]) => `<div class="stack" style="gap:2px"><div class="tiny dim" style="font-weight:500;letter-spacing:.06em;text-transform:uppercase;padding-bottom:4px">${n}</div>${ks.map((k) => { const on = full || u.permissions.includes(k); return `<button class="toggle ${on ? 'on' : ''}" data-perm="${k}" ${full || u.protected ? 'disabled' : ''} aria-pressed="${on}"><span class="tr"></span><span class="grow">${esc(A.perms[k])}</span><code class="tiny dim">${k}</code></button>`; }).join('')}</div>`).join('')}
+          <div class="stack" style="gap:6px"><div class="tiny dim" style="font-weight:500;letter-spacing:.06em;text-transform:uppercase;padding-bottom:2px">Groupes d’accès</div>
+            ${this.ugroups.length ? `<div class="row" style="gap:6px">${this.ugroups.map((g) => { const on = g.members.includes(u.id); return `<button class="chip ${on ? 'on' : ''}" data-ugm="${g.id}" aria-pressed="${on}">${esc(g.name)}</button>`; }).join('')}</div><span class="hint">Donnent accès aux pages de statut privées.${full ? ' Un admin voit déjà toutes les pages.' : ''}</span>` : '<span class="hint">Aucun groupe d’accès. Créez-en dans Étiquettes & pages → Groupes d’accès.</span>'}</div>
           <div class="row"><button class="btn" data-pw>Changer le mot de passe</button>${!u.protected && u.id !== A.me.id ? '<button class="btn danger" data-del>Supprimer</button>' : ''}</div>
-          ${u.protected ? '<p class="hint" style="margin:0">Compte protégé (défini dans .env ou administrateur principal) : il garde tous les accès et ne peut pas être supprimé.</p>' : ''}</section>` : ''}</div>`;
+          ${u.protected ? '<p class="hint" style="margin:0">Compte protégé (défini dans .env ou administrateur principal) : il garde tous les accès et ne peut pas être supprimé.</p>' : ''}</section>` : ''}</div>
+        <p class="hint" style="margin:0">Les groupes d’accès aux pages de statut privées se créent dans <a href="#/labels/groups">Étiquettes & pages → Groupes d’accès</a>.</p>`;
       $view().onclick = async (e) => {
         const b = e.target.closest('[data-sel],button'); if (!b) return;
         if (b.dataset.sel) { this.sel = +b.dataset.sel; return this.draw(); }
+        try {
+          if (b.dataset.ugm) { const g = this.ugroups.find((x) => x.id === +b.dataset.ugm); const members = g.members.includes(u.id) ? g.members.filter((x) => x !== u.id) : [...g.members, u.id]; await api('PUT', `/api/user-groups/${g.id}`, { members }); this.ugroups = await api('GET', '/api/user-groups'); return this.draw(); }
+        } catch (x) { return toast(x.message, 'err'); }
         if (b.dataset.new !== undefined) return this.create();
         if (b.dataset.perm) { const perms = u.permissions.includes(b.dataset.perm) ? u.permissions.filter((x) => x !== b.dataset.perm) : [...u.permissions, b.dataset.perm]; Object.assign(u, await api('PUT', `/api/users/${u.id}`, { permissions: perms })); return this.draw(); }
         if (b.dataset.role) { Object.assign(u, await api('PUT', `/api/users/${u.id}`, { role: b.dataset.role })); return this.draw(); }

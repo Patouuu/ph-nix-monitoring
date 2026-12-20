@@ -124,8 +124,9 @@ async function handle(r, res, { noRetry = false } = {}) {
   Object.assign(p, patch, { meta });
 
   if (prev !== st) {
-    pushLog(p.id, { level: st === 'up' ? 'info' : st === 'down' ? 'error' : 'warn', msg: `Statut : ${prev} → ${st} · ${res.msg || ''}`, src: 'panel' });
-    await db.insert('events_log', { ts: t, level: st === 'down' ? 'error' : st === 'up' ? 'info' : 'warn', probe_id: p.id, message: `${p.name} : ${prev} → ${st}${res.msg ? ' · ' + require('../i18n').tr(res.msg) : ''}` });
+    const muted = require('../mute').active(p) ? ' · survenu en mode muet' : '';
+    pushLog(p.id, { level: st === 'up' ? 'info' : st === 'down' ? 'error' : 'warn', msg: `Statut : ${prev} → ${st} · ${res.msg || ''}${muted}`, src: 'panel' });
+    await db.insert('events_log', { ts: t, level: st === 'down' ? 'error' : st === 'up' ? 'info' : 'warn', probe_id: p.id, message: `${p.name} : ${prev} → ${st}${res.msg ? ' · ' + require('../i18n').tr(res.msg) : ''}${muted ? require('../i18n').tr(muted) : ''}` });
     incidents.onTransition(p, prev, st, res, prevSince).catch((e) => console.error('[incidents]', e));
     if (p.parent_id) evalGroup(p.parent_id).catch(() => {});
   }
@@ -282,6 +283,7 @@ async function start() {
   for (const r of rows) await startProbe(r.id);
   setInterval(() => incidents.sweep().catch((e) => console.error('[sweep]', e)), 30000);
   setInterval(() => incidents.maintTick().catch((e) => console.error('[maint]', e)), 20000);
+  setInterval(() => require('../mute').tick().catch((e) => console.error('[mute]', e)), 30000);
   setInterval(prune, 6 * 3600e3);
   setTimeout(prune, 60000);
   console.log(`[monitor] ${rows.length} sonde(s) active(s)`);

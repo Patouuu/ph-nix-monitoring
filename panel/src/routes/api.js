@@ -119,7 +119,11 @@ function sanitizeProbe(b, existing = {}) {
     agent_id: b.agent_id === undefined ? (existing.agent_id ?? null) : b.agent_id ? int(b.agent_id, null) : null,
     agent_target: b.agent_target === undefined ? (existing.agent_target ?? null) : sanitizeTarget(b.agent_target, existing.agent_target),
     autorestart: JSON.stringify(b.autorestart || db.json(existing.autorestart, {})),
-    notifications: JSON.stringify(b.notifications || db.json(existing.notifications, {})),
+    notifications: JSON.stringify((() => {
+      const prev = db.json(existing.notifications, {}) || {};
+      if (!b.notifications || typeof b.notifications !== 'object') return prev;
+      return { ...b.notifications, mute: require('../mute').sanitize(b.notifications.mute, prev.mute) };
+    })()),
     tags: JSON.stringify(Array.isArray(b.tags) ? b.tags.map((t) => String(t).slice(0, 30)).slice(0, 20) : db.json(existing.tags, [])),
     description: b.description != null ? String(b.description).slice(0, 5000) : b.description === null ? '' : existing.description,
   };
@@ -212,23 +216,207 @@ r.post('/probes/:id/duplicate', requirePerm('probes.manage'), wrap(async (req, r
   res.json({ id: ins.id });
 }));
 
-r.delete('/probes/:id', requirePerm('probes.manage'), wrap(async (req, res) => {
-  const id = +req.params.id;
+async function deleteProbe(id) {
   sched.stopProbe(id); cron.unregister(id); hosts.stop(id);
   await db.run('DELETE FROM heartbeats WHERE probe_id = ?', [id]);
   await db.run('DELETE FROM stats_hourly WHERE probe_id = ?', [id]);
   await db.run('UPDATE probes SET parent_id = NULL WHERE parent_id = ?', [id]);
   await db.run('DELETE FROM probes WHERE id = ?', [id]);
+}
+async function setActive(id, active) {
+  await db.update('probes', id, { active, status: active ? 'pending' : 'paused', status_since: Date.now() });
+  if (active) await sched.startProbe(id); else sched.stopProbe(id);
+  bus.emit('probe', { id, status: active ? 'pending' : 'paused', active });
+}
+
+r.delete('/probes/:id', requirePerm('probes.manage'), wrap(async (req, res) => {
+  await deleteProbe(+req.params.id);
   bus.emit('probes:changed');
   res.json({ ok: true });
 }));
 
 r.post('/probes/:id/pause', requirePerm('probes.manage'), wrap(async (req, res) => {
   const active = req.body && req.body.active ? 1 : 0;
-  await db.update('probes', req.params.id, { active, status: active ? 'pending' : 'paused', status_since: Date.now() });
-  if (active) await sched.startProbe(+req.params.id); else sched.stopProbe(+req.params.id);
-  bus.emit('probe', { id: +req.params.id, status: active ? 'pending' : 'paused' });
+  await setActive(+req.params.id, active);
   res.json({ ok: true, active });
+}));
+
+// Bulk actions from the probes list (selected rows).
+r.post('/probes/bulk', requirePerm('probes.manage'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 1000);
+  if (!ids.length) throw bad('Aucune sonde sélectionnée');
+  const rows = await db.all(`SELECT id, tags FROM probes WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  const tag = cleanTag(b.tag);
+  switch (b.action) {
+    case 'tag_add': case 'tag_remove':
+      if (!tag) throw bad('Nom d’étiquette requis');
+      for (const p of rows) {
+        const t = db.json(p.tags, []) || [];
+        const next = b.action === 'tag_add' ? (t.includes(tag) ? t : [...t, tag].slice(0, 20)) : t.filter((x) => x !== tag);
+        if (next.length !== t.length) { await db.update('probes', p.id, { tags: JSON.stringify(next) }); const rt1 = sched.runtime(p.id); if (rt1) rt1.p.tags = next; }
+      }
+      break;
+    case 'pause': case 'resume':
+      for (const p of rows) await setActive(p.id, b.action === 'resume' ? 1 : 0);
+      break;
+    case 'mute': case 'unmute':
+      for (const p of rows) {
+        await require('../mute').set(p.id, b.action === 'mute' ? { on: true, dur: b.dur || 'inf', reason: b.reason } : { on: false });
+        const fresh = await sched.loadProbe(p.id); const rt1 = sched.runtime(p.id);
+        if (rt1) rt1.p.notifications = fresh.notifications;
+        bus.emit('probe', { id: p.id, notifications: fresh.notifications });
+      }
+      break;
+    case 'maintenance': {
+      if (!auth.can(req.user, 'maintenance.manage')) return res.status(403).json({ error: 'Permission requise : maintenance.manage' });
+      const min = int(b.minutes, 60, 5, 7 * 1440); const now = Date.now();
+      await db.insert('maintenances', { ref: await incidents.nextRef('maintenances', 'MNT'), title: String(b.title || 'Maintenance').slice(0, 255), description: '',
+        probe_ids: JSON.stringify(rows.map((p) => p.id)), starts_at: now, ends_at: now + min * 60e3, status: 'active', steps: '[]', timeline: '[]',
+        announce: 0, auto_messages: 0, suppress_incidents: 1, public: 1, created_by: req.user.username, created_at: now });
+      await incidents.refreshMaint(); bus.emit('maintenance', { id: 0 });
+      break;
+    }
+    case 'delete':
+      for (const p of rows) await deleteProbe(p.id);
+      break;
+    default: throw bad('Action inconnue');
+  }
+  bus.emit('probes:changed');
+  hub().broadcastPublicRefresh();
+  res.json({ ok: true, count: rows.length });
+}));
+
+// ======================= Tags =======================
+const cleanTag = (t) => String(t == null ? '' : t).trim().replace(/\s+/g, ' ').slice(0, 30);
+const HEX = /^#[0-9a-f]{6}$/i;
+r.get('/tags', requirePerm('probes.view'), wrap(async (req, res) => {
+  const meta = settings.get('tag_meta') || {};
+  const count = {};
+  (await db.all('SELECT tags FROM probes')).forEach((p) => (db.json(p.tags, []) || []).forEach((t) => { count[t] = (count[t] || 0) + 1; }));
+  const names = [...new Set([...Object.keys(count), ...Object.keys(meta)])].sort((a, b) => a.localeCompare(b));
+  res.json(names.map((n) => ({ name: n, count: count[n] || 0, color: (meta[n] && meta[n].color) || null, hidden: !!(meta[n] && meta[n].hidden) })));
+}));
+// Colour, "hidden from public pages", and rename (applied to every probe that has the tag).
+r.put('/tags/:name', requirePerm('probes.manage'), wrap(async (req, res) => {
+  const name = cleanTag(req.params.name); const b = req.body || {};
+  if (!name) throw bad('Nom d’étiquette requis');
+  const meta = { ...(settings.get('tag_meta') || {}) };
+  const cur = { ...(meta[name] || {}) };
+  if (b.color !== undefined) { if (b.color && !HEX.test(b.color)) throw bad('Couleur invalide (format #RRGGBB)'); cur.color = b.color ? b.color.toUpperCase() : null; }
+  if (b.hidden !== undefined) cur.hidden = !!b.hidden;
+  let target = name;
+  if (b.rename !== undefined && cleanTag(b.rename) !== name) {
+    target = cleanTag(b.rename);
+    if (!target) throw bad('Nom d’étiquette requis');
+    for (const p of await db.all('SELECT id, tags FROM probes')) {
+      const t = db.json(p.tags, []) || [];
+      if (!t.includes(name)) continue;
+      const next = [...new Set(t.map((x) => (x === name ? target : x)))];
+      await db.update('probes', p.id, { tags: JSON.stringify(next) }); const rt1 = sched.runtime(p.id); if (rt1) rt1.p.tags = next;
+    }
+    for (const pg of await db.all('SELECT id, tags FROM status_pages')) {
+      const t = db.json(pg.tags, []) || [];
+      if (t.includes(name)) await db.update('status_pages', pg.id, { tags: JSON.stringify([...new Set(t.map((x) => (x === name ? target : x)))]) });
+    }
+    delete meta[name];
+    cur.color = cur.color || (meta[target] && meta[target].color) || null;
+  }
+  meta[target] = cur;
+  await settings.set({ tag_meta: meta });
+  bus.emit('probes:changed'); hub().broadcastPublicRefresh();
+  res.json({ ok: true, name: target, ...cur });
+}));
+// Removes the tag from every probe (and from the pages that list it).
+r.delete('/tags/:name', requirePerm('probes.manage'), wrap(async (req, res) => {
+  const name = cleanTag(req.params.name);
+  for (const p of await db.all('SELECT id, tags FROM probes')) {
+    const t = db.json(p.tags, []) || [];
+    if (t.includes(name)) { const next = t.filter((x) => x !== name); await db.update('probes', p.id, { tags: JSON.stringify(next) }); const rt1 = sched.runtime(p.id); if (rt1) rt1.p.tags = next; }
+  }
+  for (const pg of await db.all('SELECT id, tags FROM status_pages')) {
+    const t = db.json(pg.tags, []) || [];
+    if (t.includes(name)) await db.update('status_pages', pg.id, { tags: JSON.stringify(t.filter((x) => x !== name)) });
+  }
+  const meta = { ...(settings.get('tag_meta') || {}) }; delete meta[name];
+  await settings.set({ tag_meta: meta });
+  bus.emit('probes:changed'); hub().broadcastPublicRefresh();
+  res.json({ ok: true });
+}));
+
+// ======================= User groups =======================
+const groupOut = (g) => ({ id: g.id, name: g.name, description: g.description || '', members: db.json(g.members, []) || [], created_at: g.created_at });
+const canPickGroups = (req, res, next) => (auth.can(req.user, 'users.manage') || auth.can(req.user, 'status.edit') ? next() : res.status(403).json({ error: 'Permission requise : users.manage' }));
+r.get('/user-groups', canPickGroups, wrap(async (req, res) => res.json((await db.all('SELECT * FROM user_groups ORDER BY name')).map(groupOut))));
+async function groupBody(b) {
+  const name = String(b.name || '').trim().slice(0, 120);
+  if (!name) throw bad('Nom du groupe requis');
+  const out = { name, description: String(b.description || '').slice(0, 190) };
+  if (Array.isArray(b.members)) {
+    const ids = [...new Set(b.members.map(Number).filter((x) => x > 0))];
+    const known = ids.length ? (await db.all(`SELECT id FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ids)).map((u) => u.id) : [];
+    out.members = JSON.stringify(known);
+  }
+  return out;
+}
+r.post('/user-groups', requirePerm('users.manage'), wrap(async (req, res) => {
+  const data = await groupBody(req.body || {}); data.created_at = Date.now(); if (!data.members) data.members = '[]';
+  const ins = await db.insert('user_groups', data);
+  res.json(groupOut(await db.get('SELECT * FROM user_groups WHERE id = ?', [ins.id])));
+}));
+r.put('/user-groups/:id', requirePerm('users.manage'), wrap(async (req, res) => {
+  const g = await db.get('SELECT * FROM user_groups WHERE id = ?', [req.params.id]);
+  if (!g) return res.status(404).json({ error: 'Groupe introuvable' });
+  const b = req.body || {};
+  await db.update('user_groups', g.id, await groupBody({ name: g.name, description: g.description, ...b }));
+  res.json(groupOut(await db.get('SELECT * FROM user_groups WHERE id = ?', [g.id])));
+}));
+r.delete('/user-groups/:id', requirePerm('users.manage'), wrap(async (req, res) => {
+  const id = +req.params.id;
+  await db.run('DELETE FROM user_groups WHERE id = ?', [id]);
+  for (const pg of await db.all('SELECT id, user_groups FROM status_pages')) {
+    const l = db.json(pg.user_groups, []) || [];
+    if (l.includes(id)) await db.update('status_pages', pg.id, { user_groups: JSON.stringify(l.filter((x) => x !== id)) });
+  }
+  res.json({ ok: true });
+}));
+
+// ======================= Extra status pages =======================
+const pageOut = (p) => ({ id: p.id, name: p.name, slug: p.slug, tags: db.json(p.tags, []) || [], probe_ids: db.json(p.probe_ids, []) || [],
+  private: !!Number(p.private), hide_main: !!Number(p.hide_main), user_groups: db.json(p.user_groups, []) || [], group_by: p.group_by === 'tags' ? 'tags' : 'groups', sort: p.sort, created_at: p.created_at });
+async function pageBody(b, ex) {
+  const name = String(b.name ?? (ex && ex.name) ?? '').trim().slice(0, 120);
+  if (!name) throw bad('Nom de la page requis');
+  const slug = String(b.slug ?? (ex && ex.slug) ?? slugify(name)).trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) throw bad('Adresse : lettres minuscules, chiffres et tirets uniquement (60 max)');
+  const dupe = await db.get('SELECT id FROM status_pages WHERE slug = ?', [slug]);
+  if (dupe && (!ex || dupe.id !== ex.id)) throw bad('Cette adresse est déjà utilisée par une autre page');
+  const probe = await db.get('SELECT name FROM probes WHERE slug = ?', [slug]);
+  if (probe) throw bad(`Cette adresse est déjà celle de la sonde « ${probe.name} » (/status/${slug})`);
+  const tags = [...new Set((Array.isArray(b.tags) ? b.tags : db.json(ex && ex.tags, []) || []).map(cleanTag).filter(Boolean))].slice(0, 50);
+  const probeIds = [...new Set((Array.isArray(b.probe_ids) ? b.probe_ids : db.json(ex && ex.probe_ids, []) || []).map(Number).filter((x) => x > 0))];
+  const priv = b.private === undefined ? !!(ex && Number(ex.private)) : !!b.private;
+  const hideMain = b.hide_main === undefined ? !!(ex && Number(ex.hide_main)) : !!b.hide_main;
+  const groups = [...new Set((Array.isArray(b.user_groups) ? b.user_groups : db.json(ex && ex.user_groups, []) || []).map(Number).filter((x) => x > 0))];
+  return { name, slug, tags: JSON.stringify(tags), probe_ids: JSON.stringify(probeIds), private: priv ? 1 : 0, hide_main: hideMain ? 1 : 0,
+    user_groups: JSON.stringify(groups), group_by: (b.group_by ?? (ex && ex.group_by)) === 'tags' ? 'tags' : 'groups' };
+}
+r.get('/status-pages', requirePerm('status.edit'), wrap(async (req, res) => res.json((await db.all('SELECT * FROM status_pages ORDER BY sort, id')).map(pageOut))));
+r.post('/status-pages', requirePerm('status.edit'), wrap(async (req, res) => {
+  const data = await pageBody(req.body || {}); data.created_at = Date.now();
+  const n = await db.get('SELECT COUNT(*) AS n FROM status_pages'); data.sort = Number(n.n);
+  const ins = await db.insert('status_pages', data);
+  res.json(pageOut(await db.get('SELECT * FROM status_pages WHERE id = ?', [ins.id])));
+}));
+r.put('/status-pages/:id', requirePerm('status.edit'), wrap(async (req, res) => {
+  const ex = await db.get('SELECT * FROM status_pages WHERE id = ?', [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Page introuvable' });
+  await db.update('status_pages', ex.id, await pageBody(req.body || {}, ex));
+  hub().broadcastPublicRefresh();
+  res.json(pageOut(await db.get('SELECT * FROM status_pages WHERE id = ?', [ex.id])));
+}));
+r.delete('/status-pages/:id', requirePerm('status.edit'), wrap(async (req, res) => {
+  await db.run('DELETE FROM status_pages WHERE id = ?', [req.params.id]); res.json({ ok: true });
 }));
 
 r.post('/probes/:id/token', requirePerm('probes.manage'), wrap(async (req, res) => {
@@ -439,7 +627,8 @@ r.get('/settings', requireAuth, wrap(async (req, res) => {
 r.put('/settings', requirePerm('settings.manage', 'status.edit'), wrap(async (req, res) => {
   const b = req.body || {};
   const publicKeys = ['site_name', 'logo_url', 'logo_show_name', 'logo_favicon', 'logo_login', 'accent', 'discord_url', 'footer_text', 'layout', 'blocks', 'default_period', 'refresh_s', 'show_refresh'];
-  const allowed = auth.can(req.user, 'settings.manage') ? Object.keys(settings.DEFAULTS) : publicKeys;
+  // Tag colours have their own route (/tags): never overwritten by a save of this form.
+  const allowed = (auth.can(req.user, 'settings.manage') ? Object.keys(settings.DEFAULTS) : publicKeys).filter((k) => k !== 'tag_meta');
   const patch = {};
   for (const k of allowed) if (b[k] !== undefined) patch[k] = b[k];
   if (patch.globalping_token === '••••') delete patch.globalping_token;
