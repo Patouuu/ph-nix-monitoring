@@ -78,7 +78,7 @@
   let current = null;
   async function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    const parts = h.split('/').filter(Boolean);
+    const parts = h.split('?')[0].split('/').filter(Boolean); // "probes/new?host=…": the form reads the query itself
     nav(h);
     if (current && current.leave) current.leave();
     const key = parts[0] || 'overview';
