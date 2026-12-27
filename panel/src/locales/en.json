@@ -1451,5 +1451,7 @@
 "Page privée : seuls les groupes d’accès choisis, après connexion": "Private page: only the chosen access groups, after logging in",
 "Page privée : seuls ses groupes d’accès la voient": "Private page: only its access groups see it",
 "Page privée : aucun groupe choisi, seuls les admins la voient": "Private page: no group chosen, only admins see it",
-"Page publique : tout le monde peut la voir": "Public page: everyone can see it"
+"Page publique : tout le monde peut la voir": "Public page: everyone can see it",
+"Aide pour ce type de sonde ↗": "Help for this probe type ↗",
+"Guide d’installation de l’agent →": "Agent installation guide →"
 }

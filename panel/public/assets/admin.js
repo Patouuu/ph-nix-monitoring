@@ -34,6 +34,7 @@
       ['#/users', 'Utilisateurs', '', 'users.manage'],
       ['#/labels', 'Étiquettes & pages', '', () => can('probes.view') || can('status.edit') || can('users.manage')],
       ['#/settings', 'Paramètres', '', null],
+      ['#/wiki', 'Wiki', '', null],
     ];
     document.getElementById('nav').innerHTML = items.filter((i) => !i[3] || (typeof i[3] === 'function' ? i[3]() : can(i[3]))).map(([h, n, extra]) => {
       const on = h === '#/' ? route === '' : route.startsWith(h.slice(2));
